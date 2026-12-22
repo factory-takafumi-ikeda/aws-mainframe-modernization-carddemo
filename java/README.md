@@ -216,6 +216,7 @@ These points follow IBM documentation, or are assumptions where it is not clear:
 - COBIL00C reads the missing digits on the right of a short account number as zeros.
 - Reading the card of an account with several cards returns DUPKEY in the online programs and file status 02 in INTCALC.
 - The SORT of TRANREPT does not say in which order it leaves transactions of the same card (no EQUALS). Here they stay in the order of the transaction master. On z/OS the order of the lines can differ, and with it the page totals and the grand total, which counts the last transaction twice.
+- The SORT of COMBTRAN has no EQUALS either. When two transactions have the same ID, the first one after the SORT is kept. Here that is the one from the backup, before the interest transactions; on z/OS it can be the other one.
 - The abend AEIP after a STARTBR that finds no record.
 - When COACTUPC cannot rewrite the customer, the account stays changed: its SYNCPOINT ROLLBACK has no effect on files with `RECOVERY(NONE)`.
 - An amount that becomes zero because its high-order digits do not fit is shown without a minus sign.
