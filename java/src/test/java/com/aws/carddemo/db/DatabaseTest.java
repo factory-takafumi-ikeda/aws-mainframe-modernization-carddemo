@@ -239,6 +239,41 @@ class DatabaseTest {
         assertThat(read(DataSet.ACCTDATA)).isNotEqualTo(before);
     }
 
+    @Test
+    void interestStopsAtAnAccountWithSeveralCards(@TempDir Path dir) throws SQLException {
+        RecordStore files = new RecordFiles(dir, dir);
+        for (DataSet ds : InitialData.DATA_SETS) {
+            files.write(ds, InitialData.records(ds));
+        }
+        JobRunner runner = new JobRunner(dataSource, CLOCK);
+        for (String job : List.of("TRANBKP", "POSTTRAN", "INTCALC")) {
+            assertThat(runner.run(job, null, UnaryOperator.identity())).isEqualTo(JobRun.run(job, files, CLOCK, null));
+        }
+        List<String> cards = new ArrayList<>(files.read(DataSet.CARDXREF));
+        cards.add("9999999999999999" + "000000003" + "00000000003" + " ".repeat(14));
+        List<String> accounts = read(DataSet.ACCTDATA);
+        List<String> interest = read(DataSet.SYSTRAN);
+        files.write(DataSet.CARDXREF, cards);
+        try (Connection c = dataSource.getConnection()) {
+            new JdbcRecordStore(c).write(DataSet.CARDXREF, cards);
+        }
+
+        JobRun run = runner.run("INTCALC", null, UnaryOperator.identity());
+
+        assertThat(run).isEqualTo(JobRun.run("INTCALC", files, CLOCK, null));
+        assertThat(run.result()).isEqualTo("ABEND=U0999");
+        assertThat(run.sysout()).contains("ERROR READING XREF FILE", "FILE STATUS IS: NNNN0002");
+        List<String> after = read(DataSet.ACCTDATA);
+        assertThat(after).isEqualTo(files.read(DataSet.ACCTDATA));
+        assertThat(after.subList(0, 2)).doesNotContainAnyElementsOf(accounts.subList(0, 2));
+        assertThat(after.subList(2, after.size())).isEqualTo(accounts.subList(2, accounts.size()));
+        try (Connection c = dataSource.getConnection()) {
+            for (RecordStore store : List.of(files, new JdbcRecordStore(c))) {
+                assertThat(contents(store, DataSet.SYSTRAN)).isEqualTo(Map.of("systran.G0001V00.txt", interest));
+            }
+        }
+    }
+
     /** The job stream on the database must write exactly what it writes from file to file, in every generation. */
     @Test
     void jobsWriteTheSameDataSetsAsFromFiles(@TempDir Path dir) throws SQLException {

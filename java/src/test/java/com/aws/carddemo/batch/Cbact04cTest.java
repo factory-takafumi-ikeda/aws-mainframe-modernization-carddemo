@@ -6,6 +6,7 @@ import static com.aws.carddemo.batch.BatchFixture.tcatbal;
 import static com.aws.carddemo.batch.BatchFixture.xref;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.aws.carddemo.cobol.CobolClock;
 import com.aws.carddemo.copybook.Cvact01y;
 import com.aws.carddemo.copybook.Cvtra05y;
 import com.aws.carddemo.record.Rec;
@@ -25,7 +26,7 @@ class Cbact04cTest {
         f.write(DataSet.ACCTDATA,
                 account(1, "1000.00", "5000", "10.00", "-5.00", "2025-05-20", "A000000000"),
                 account(2, "500.00", "5000", "7.00", "-3.00", "2025-05-20", "UNKNOWN"));
-        f.write(DataSet.CARDXREF, xref("1111111111111112", 1, 1), xref("1111111111111111", 1, 1), xref("2222222222222222", 2, 2));
+        f.write(DataSet.CARDXREF, xref("1111111111111111", 1, 1), xref("2222222222222222", 2, 2));
         f.write(DataSet.DISCGRP,
                 discgrp("A000000000", "01", 1, "15.00"),
                 discgrp("A000000000", "01", 2, "0"),
@@ -62,6 +63,31 @@ class Cbact04cTest {
         Rec a2 = Rec.of(Cvact01y.LAYOUT, accounts.get(1));
         assertThat(a2.num(Cvact01y.ACCT_CURR_BAL)).isEqualByComparingTo("500.00");
         assertThat(a2.num(Cvact01y.ACCT_CURR_CYC_CREDIT)).isEqualByComparingTo("7.00");
+    }
+
+    @Test
+    void anAccountWithSeveralCardsAbendsAfterTheAccountsBeforeIt() throws Exception {
+        BatchFixture f = new BatchFixture(dir);
+        String third = account(3, "300.00", "5000", "3.00", "-3.00", "2025-05-20", "A000000000");
+        f.write(DataSet.ACCTDATA,
+                account(1, "100.00", "5000", "1.00", "-1.00", "2025-05-20", "A000000000"),
+                account(2, "200.00", "5000", "2.00", "-2.00", "2025-05-20", "A000000000"),
+                third);
+        f.write(DataSet.CARDXREF, xref("1111111111111111", 1, 1), xref("2222222222222222", 2, 2),
+                xref("3333333333333333", 3, 3), xref("3333333333333334", 3, 3));
+        f.write(DataSet.DISCGRP, discgrp("A000000000", "01", 1, "12.00"));
+        f.write(DataSet.TCATBAL, tcatbal(1, "01", 1, "100.00"), tcatbal(2, "01", 1, "200.00"), tcatbal(3, "01", 1, "300.00"));
+
+        JobRun run = JobRun.run("INTCALC", new RecordFiles(f.in, f.out), CobolClock.fixed(BatchFixture.CURRENT_DATE), null);
+
+        assertThat(run.result()).isEqualTo("ABEND=U0999");
+        assertThat(run.sysout().lines().toList()).containsSubsequence(tcatbal(3, "01", 1, "300.00"), "ERROR READING XREF FILE",
+                "FILE STATUS IS: NNNN0002", "ABENDING PROGRAM").doesNotContain("END OF EXECUTION OF PROGRAM CBACT04C");
+        List<String> accounts = f.output(DataSet.ACCTDATA);
+        assertThat(accounts.subList(0, 2)).extracting(a -> Rec.of(Cvact01y.LAYOUT, a).num(Cvact01y.ACCT_CURR_BAL).toPlainString())
+                .containsExactly("101.00", "202.00");
+        assertThat(accounts.get(2)).isEqualTo(third);
+        assertThat(f.out.resolve(DataSet.SYSTRAN.fileName())).doesNotExist();
     }
 
     @Test

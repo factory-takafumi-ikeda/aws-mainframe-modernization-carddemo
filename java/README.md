@@ -181,6 +181,7 @@ All of this comes from the original programs and is kept on purpose.
 
 **Batch**
 - INTCALC does not add interest to the last account and does not reset its cycle amounts.
+- INTCALC abends at an account with several cards, because it takes the file status 02 of the READ by account number as an error. The accounts before it are already updated, and the interest transactions are lost.
 - POSTTRAN changes the balances before it writes the transaction, so a duplicate transaction ID abends with the balances already changed. Its limit check has nine integer digits.
 - TRANREPT adds the last transaction twice to the last page total and the grand total, and does not print the total of the last account. A transaction outside the dates of CBTRN03C ends the report without totals. An amount or total of zero is printed as spaces.
 - PRTCATBL prints negative balances without a sign.
@@ -211,7 +212,8 @@ These points follow IBM documentation, or are assumptions where it is not clear:
 - The return codes 8 and 12 of COMBTRAN for duplicate transactions.
 - COACTUPC rounds an amount typed with more than two decimal places to the nearest cent. An amount exactly halfway between two cents may differ by one cent.
 - COBIL00C reads the missing digits on the right of a short account number as zeros.
-- Reading the card of an account with several cards returns DUPKEY.
+- Reading the card of an account with several cards returns DUPKEY in the online programs and file status 02 in INTCALC.
+- The SORT of TRANREPT does not say in which order it leaves transactions of the same card (no EQUALS). Here they stay in the order of the transaction master. On z/OS the order of the lines can differ, and with it the page totals and the grand total, which counts the last transaction twice.
 - The abend AEIP after a STARTBR that finds no record.
 - When COACTUPC cannot rewrite the customer, the account stays changed: its SYNCPOINT ROLLBACK has no effect on files with `RECOVERY(NONE)`.
 - An amount that becomes zero because its high-order digits do not fit is shown without a minus sign.

@@ -152,14 +152,20 @@ public final class Cbact04c implements BatchProgram {
             accountRecord.raw(r.get());
         }
 
-        /** 1110-GET-XREF-DATA (READ ... KEY IS FD-XREF-ACCT-ID). */
+        /**
+         * 1110-GET-XREF-DATA (READ ... KEY IS FD-XREF-ACCT-ID). When more records have the same
+         * alternate key the READ succeeds with file status 02, but the program accepts only 00.
+         */
         private void getXrefData(String acctId) {
-            Optional<String> r = xrefFile.readByAlternate(acctId);
+            List<String> r = xrefFile.readAllByAlternate(acctId);
             if (r.isEmpty()) {
                 env.display("ACCOUNT NOT FOUND: " + acctId);
                 throw ioError(env, "ERROR READING XREF FILE", "23");
             }
-            cardXrefRecord.raw(r.get());
+            cardXrefRecord.raw(r.getFirst());
+            if (r.size() > 1) {
+                throw ioError(env, "ERROR READING XREF FILE", "02");
+            }
         }
 
         /** 1200-GET-INTEREST-RATE, falling back to 1200-A-GET-DEFAULT-INT-RATE. */

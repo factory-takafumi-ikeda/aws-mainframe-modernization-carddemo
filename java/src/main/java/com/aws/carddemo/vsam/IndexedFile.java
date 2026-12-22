@@ -13,7 +13,7 @@ import java.util.TreeSet;
 /**
  * A VSAM key-sequenced data set held in memory. Keys are ordered in the EBCDIC collating
  * sequence, as on z/OS. An optional non-unique alternate index returns, for a given alternate
- * key, the record with the lowest prime key (BLDINDEX order).
+ * key, the records in the order of their prime keys (BLDINDEX order).
  */
 public final class IndexedFile {
 
@@ -66,16 +66,6 @@ public final class IndexedFile {
     /** Random READ; empty means status 23 (INVALID KEY). */
     public Optional<String> read(String key) {
         return Optional.ofNullable(records.get(normalizeKey(key)));
-    }
-
-    /** READ ... KEY IS alternate key; empty means status 23. */
-    public Optional<String> readByAlternate(String altKey) {
-        if (altOffset < 0) {
-            throw new IllegalStateException(name + " has no alternate index");
-        }
-        String k = altKey.length() >= altLength ? altKey.substring(0, altLength) : altKey + " ".repeat(altLength - altKey.length());
-        TreeSet<String> primaries = alternate.get(k);
-        return primaries == null || primaries.isEmpty() ? Optional.empty() : Optional.of(records.get(primaries.first()));
     }
 
     /** All records with the given alternate key, in prime key order. */
