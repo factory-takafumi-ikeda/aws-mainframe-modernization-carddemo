@@ -40,10 +40,22 @@ public final class RecordFiles implements RecordStore {
         }
     }
 
+    @Override
+    public void delete(DataSet ds) {
+        try {
+            Files.deleteIfExists(outDir.resolve(ds.fileName()));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Reads every line as a record, padding short lines with spaces; CR LF and LF both end a record. */
     public static List<String> read(Path p, int recordLength) {
+        return lines(p.toString(), content(p), recordLength);
+    }
+
+    static List<String> lines(String name, String content, int recordLength) {
         List<String> out = new ArrayList<>();
-        String content = content(p);
         int start = 0;
         while (start < content.length()) {
             int end = content.indexOf('\n', start);
@@ -52,7 +64,7 @@ public final class RecordFiles implements RecordStore {
             }
             String r = content.substring(start, end > start && content.charAt(end - 1) == '\r' ? end - 1 : end);
             if (r.length() > recordLength) {
-                throw new UncheckedIOException(new IOException(p + ": record longer than " + recordLength + ": " + r.length()));
+                throw new UncheckedIOException(new IOException(name + ": record longer than " + recordLength + ": " + r.length()));
             }
             out.add(r + " ".repeat(recordLength - r.length()));
             start = end + 1;

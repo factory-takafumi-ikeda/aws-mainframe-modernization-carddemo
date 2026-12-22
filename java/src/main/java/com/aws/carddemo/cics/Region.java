@@ -20,7 +20,7 @@ public final class Region {
 
     /**
      * The user types {@code typed} and presses {@code aid}. The next transaction of the
-     * terminal runs, with any program it transfers control to, as one unit of work.
+     * terminal runs, with any program it transfers control to. What it wrote before an abend stays.
      */
     public void run(Terminal terminal, Aid aid, Map<String, String> typed, FileControl files) {
         terminal.screen().type(typed);

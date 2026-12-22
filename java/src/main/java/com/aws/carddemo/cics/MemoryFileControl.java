@@ -2,8 +2,6 @@ package com.aws.carddemo.cics;
 
 import com.aws.carddemo.batch.DataSet;
 import com.aws.carddemo.vsam.IndexedFile;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -12,7 +10,6 @@ import java.util.function.Function;
 public class MemoryFileControl extends FileControl {
 
     private final Function<DataSet, IndexedFile> dataSets;
-    private final Deque<Runnable> undo = new ArrayDeque<>();
 
     public MemoryFileControl(Function<DataSet, IndexedFile> dataSets) {
         this.dataSets = dataSets;
@@ -41,37 +38,17 @@ public class MemoryFileControl extends FileControl {
 
     @Override
     protected Resp insert(CicsFile file, String record) {
-        IndexedFile f = file(file);
-        if (!f.write(record)) {
-            return Resp.DUPREC;
-        }
-        String key = f.keyOf(record);
-        undo.push(() -> f.delete(key));
-        return Resp.NORMAL;
+        return file(file).write(record) ? Resp.NORMAL : Resp.DUPREC;
     }
 
     @Override
     protected Resp replace(CicsFile file, String record) {
-        IndexedFile f = file(file);
-        String before = f.read(f.keyOf(record)).orElse(null);
-        if (before == null) {
-            return Resp.NOTFND;
-        }
-        f.rewrite(record);
-        undo.push(() -> f.rewrite(before));
-        return Resp.NORMAL;
+        return file(file).rewrite(record) ? Resp.NORMAL : Resp.NOTFND;
     }
 
     @Override
     protected Resp remove(CicsFile file, String key) {
-        IndexedFile f = file(file);
-        String before = f.read(key).orElse(null);
-        if (before == null) {
-            return Resp.NOTFND;
-        }
-        f.delete(key);
-        undo.push(() -> f.write(before));
-        return Resp.NORMAL;
+        return file(file).delete(key) ? Resp.NORMAL : Resp.NOTFND;
     }
 
     @Override
@@ -87,14 +64,7 @@ public class MemoryFileControl extends FileControl {
     }
 
     @Override
-    protected void commit() {
-        undo.clear();
-    }
-
-    @Override
-    protected void backOut() {
-        while (!undo.isEmpty()) {
-            undo.pop().run();
-        }
+    protected void release() {
+        // One task at a time.
     }
 }

@@ -107,6 +107,14 @@ public enum DataSet {
         return keyOffset >= 0;
     }
 
+    /** Written as a new generation (+1), so that the one before it stays. */
+    public boolean generation() {
+        return switch (this) {
+            case DALYREJS, SYSTRAN, TRANSACT_BKUP, TRANSACT_COMBINED, TRANSACT_DALY, TRANREPT, TCATBALF_BKUP -> true;
+            default -> false;
+        };
+    }
+
     public int keyOffset() {
         return keyOffset;
     }

@@ -209,6 +209,28 @@ class ReportJobsTest {
         assertThatThrownBy(() -> run("CREASTMT", null)).isInstanceOf(AbendException.class);
     }
 
+    /** DISP=(NEW,CATLG,DELETE): only the abended step loses its data sets, and an older generation stays. */
+    @Test
+    void anAbendDeletesTheNewDataSetsOfTheStep() throws Exception {
+        customers();
+        f.write(DataSet.TRANSACT, transaction("0000000000000001", "1.00", CARD_1, "2022-01-01"));
+        BatchEnvironment env = f.env();
+        Jobs.run("CREASTMT", env, null);
+        Jobs.run("TRANREPT", env, null);
+        env.flush();
+        List<String> report = f.output(DataSet.TRANREPT);
+        env.openOutput(DataSet.CARDXREF);
+        assertThatThrownBy(() -> Jobs.run("TRANREPT", env, "2022-01-01,2022-01-31")).isInstanceOf(AbendException.class);
+        env.openOutput(DataSet.TRANSACT);
+        assertThatThrownBy(() -> Jobs.run("CREASTMT", env, null)).isInstanceOf(AbendException.class);
+        env.flush();
+        assertThat(f.output(DataSet.TRANREPT)).isEqualTo(report);
+        assertThat(f.output(DataSet.DATEPARM)).singleElement().asString().startsWith("2022-01-01 2022-01-31");
+        assertThat(f.output(DataSet.TRXFL)).isEmpty();
+        assertThat(f.out.resolve(DataSet.STATEMNT_PS.fileName())).doesNotExist();
+        assertThat(f.out.resolve(DataSet.STATEMNT_HTML.fileName())).doesNotExist();
+    }
+
     @Test
     void combtranSkipsDuplicatesAndStopsAtTheFourth() throws Exception {
         String[] t = new String[5];

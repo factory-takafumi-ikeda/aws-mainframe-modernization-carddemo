@@ -1,5 +1,6 @@
 package com.aws.carddemo.batch;
 
+import com.aws.carddemo.cobol.AbendException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,16 @@ public final class Jobs {
     private static final Map<String, List<Supplier<Step>>> JOBS = new LinkedHashMap<>();
 
     static {
+        JOBS.put("ACCTFILE", load(DataSet.ACCTDATA));
+        JOBS.put("CARDFILE", load(DataSet.CARDDATA));
+        JOBS.put("CUSTFILE", load(DataSet.CUSTDATA));
+        JOBS.put("XREFFILE", load(DataSet.CARDXREF));
+        JOBS.put("TRANFILE", load(DataSet.TRANSACT));
+        JOBS.put("DISCGRP", load(DataSet.DISCGRP));
+        JOBS.put("TCATBALF", load(DataSet.TCATBAL));
+        JOBS.put("TRANCATG", load(DataSet.TRANCATG));
+        JOBS.put("TRANTYPE", load(DataSet.TRANTYPE));
+        JOBS.put("DUSRSECJ", load(DataSet.USRSEC));
         JOBS.put("POSTTRAN", List.of(() -> new Cbtrn02c()::run));
         JOBS.put("INTCALC", List.of(() -> new Cbact04c()::run));
         JOBS.put("TRANBKP", List.of(() -> JobSteps::tranbkp));
@@ -38,6 +49,11 @@ public final class Jobs {
     private Jobs() {
     }
 
+    /** The jobs of the initial load: define the file again and fill it with the data of the repository. */
+    private static List<Supplier<Step>> load(DataSet ds) {
+        return List.of(() -> (env, parm) -> BatchSupport.repro(env, InitialData.records(ds), env.openOutput(ds)));
+    }
+
     static boolean exists(String job) {
         return JOBS.containsKey(job);
     }
@@ -50,7 +66,13 @@ public final class Jobs {
     public static int run(String job, BatchEnvironment env, String parm) {
         int rc = 0;
         for (Supplier<Step> s : JOBS.get(job)) {
-            rc = Math.max(rc, s.get().run(env, parm));
+            try {
+                rc = Math.max(rc, s.get().run(env, parm));
+            } catch (AbendException e) {
+                env.abendStep();
+                throw e;
+            }
+            env.endStep();
         }
         return rc;
     }

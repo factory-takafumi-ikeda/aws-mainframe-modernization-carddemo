@@ -28,7 +28,7 @@ public final class Browse {
         int length = file.dataSet().keyLength();
         if (ridfld.chars().allMatch(c -> c == 0xFF)) {
             atEnd = true;
-            startResp = Resp.NORMAL;
+            startResp = reachable() ? Resp.NORMAL : Resp.IOERR;
             return;
         }
         String wanted = Text.move(ridfld, length);
@@ -45,6 +45,15 @@ public final class Browse {
             key = keyOf(record);
             exact = key.equals(wanted);
             startResp = Resp.NORMAL;
+        }
+    }
+
+    private boolean reachable() {
+        try {
+            files.before(file, null);
+            return true;
+        } catch (FileControl.IoError e) {
+            return false;
         }
     }
 

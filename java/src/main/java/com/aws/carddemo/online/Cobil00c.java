@@ -207,6 +207,7 @@ public final class Cobil00c extends OnlineSupport {
     private String lastTransactionId() {
         Browse browse = task.files().startBrowse(CicsFile.TRANSACT, "\u00ff".repeat(16));
         FileControl.Read read = browse.readPrev();
+        browse.end();
         return switch (read.resp()) {
             case NORMAL -> Rec.of(Cvtra05y.LAYOUT, read.record()).text(Cvtra05y.TRAN_ID);
             case ENDFILE -> "0".repeat(16);

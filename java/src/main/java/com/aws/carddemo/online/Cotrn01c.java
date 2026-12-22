@@ -70,7 +70,7 @@ public final class Cotrn01c extends OnlineSupport {
         map.set("TTYPCD", tranRecord.text(Cvtra05y.TRAN_TYPE_CD));
         map.set("TCATCD", tranRecord.text(Cvtra05y.TRAN_CAT_CD));
         map.set("TRNSRC", tranRecord.text(Cvtra05y.TRAN_SOURCE));
-        map.set("TRNAMT", Cotrn00c.WS_TRAN_AMT.format(tranRecord.num(Cvtra05y.TRAN_AMT)));
+        map.set("TRNAMT", Cotrn00c.editedAmount(tranRecord));
         map.set("TDESC", tranRecord.text(Cvtra05y.TRAN_DESC));
         map.set("TORIGDT", tranRecord.text(Cvtra05y.TRAN_ORIG_TS));
         map.set("TPROCDT", tranRecord.text(Cvtra05y.TRAN_PROC_TS));

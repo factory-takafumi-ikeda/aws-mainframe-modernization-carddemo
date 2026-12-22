@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * CICS file control over the VSAM data sets, with the RESP code of each command. Updates
- * belong to the unit of work of the running task.
+ * CICS file control over the VSAM data sets, with the RESP code of each command. Every write is
+ * permanent at once, also when the task fails later (see {@link #rollback}).
  */
 public abstract class FileControl {
 
@@ -15,7 +15,7 @@ public abstract class FileControl {
 
     /** Result of a READ, READNEXT or READPREV: {@code record} is null unless a record was retrieved. */
     public record Read(Resp resp, String record) {
-        static Read of(Resp resp) {
+        public static Read of(Resp resp) {
             return new Read(resp, null);
         }
     }
@@ -39,7 +39,7 @@ public abstract class FileControl {
         }
     }
 
-    /** EXEC CICS READ UPDATE: the record stays locked until the unit of work ends. */
+    /** EXEC CICS READ UPDATE: the record stays locked until the task ends. */
     public final Read readUpdate(CicsFile file, String ridfld) {
         try {
             Read read = fetchLocked(file, ridfld);
@@ -96,21 +96,22 @@ public abstract class FileControl {
     /** Last record with a key lower than {@code key}, or null; a null key means the end of the file. */
     protected abstract String before(CicsFile file, String key);
 
-    /** EXEC CICS SYNCPOINT. */
+    /** EXEC CICS SYNCPOINT, and the end of a task: gives up the records held for update. */
     public final void syncpoint() {
         held.clear();
-        commit();
+        release();
     }
 
-    /** EXEC CICS SYNCPOINT ROLLBACK. */
+    /**
+     * EXEC CICS SYNCPOINT ROLLBACK, and the end of a task that abends. All files are defined with
+     * RECOVERY(NONE) in app/csd/CARDDEMO.CSD, so what was written stays written.
+     */
     public final void rollback() {
-        held.clear();
-        backOut();
+        syncpoint();
     }
 
-    protected abstract void commit();
-
-    protected abstract void backOut();
+    /** Lets other tasks update the records that {@link #fetchLocked} kept from them. */
+    protected abstract void release();
 
     /** EXEC CICS STARTBR (GTEQ, full key). */
     public final Browse startBrowse(CicsFile file, String ridfld) {

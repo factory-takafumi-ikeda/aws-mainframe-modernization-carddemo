@@ -6,7 +6,12 @@ import com.aws.carddemo.batch.DataSet;
 import com.aws.carddemo.cics.Aid;
 import com.aws.carddemo.cics.CicsFile;
 import com.aws.carddemo.cics.FailingFileControl.Command;
+import com.aws.carddemo.cics.Resp;
 import com.aws.carddemo.copybook.Cvact01y;
+import com.aws.carddemo.copybook.Cvact02y;
+import com.aws.carddemo.copybook.Cvcus01y;
+import com.aws.carddemo.copybook.Cvtra05y;
+import com.aws.carddemo.record.Rec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,14 +59,57 @@ class FileErrorTest {
         nothingSaved();
     }
 
-    @ParameterizedTest(name = "COACTUPC 9600-WRITE-PROCESSING, REWRITE of {0}")
-    @CsvSource({"ACCTDAT", "CUSTDAT"})
-    void accountUpdateFails(CicsFile file) {
+    @Test
+    @DisplayName("COACTUPC 9600-WRITE-PROCESSING, REWRITE of ACCTDAT")
+    void accountNotRewritten() {
         openChangedAccount();
-        t.fail(file, Command.REWRITE).press(Aid.PF5);
+        t.fail(CicsFile.ACCTDAT, Command.REWRITE).press(Aid.PF5);
+        updateFailed();
+        nothingSaved();
+    }
+
+    @Test
+    @DisplayName("COACTUPC 9600-WRITE-PROCESSING, REWRITE of CUSTDAT: SYNCPOINT ROLLBACK leaves the account changed")
+    void customerNotRewritten() {
+        openChangedAccount();
+        t.fail(CicsFile.CUSTDAT, Command.REWRITE).press(Aid.PF5);
+        updateFailed();
+        assertThat(t.account("00000000001").num(Cvact01y.ACCT_CREDIT_LIMIT)).isEqualByComparingTo("1.00");
+        assertThat(t.files.get(DataSet.CUSTDATA).read("000000001").orElseThrow()).doesNotContain("Anna ");
+    }
+
+    private void updateFailed() {
         assertThat(t.shown("ERRMSG")).isEqualTo("Update of record failed");
         assertThat(t.shown("INFOMSG")).isEqualTo("Changes unsuccessful. Please try again");
+    }
+
+    @ParameterizedTest(name = "COACTUPC 9700-CHECK-CHANGE-IN-REC, {0} changed by someone else")
+    @CsvSource({"ACCTDATA", "CUSTDATA"})
+    void accountChangedByAnotherUser(DataSet changed) {
+        openChangedAccount();
+        if (changed == DataSet.ACCTDATA) {
+            t.balance("00000000001", "77.00");
+        } else {
+            Rec customer = t.record(DataSet.CUSTDATA, Cvcus01y.LAYOUT, "000000001");
+            customer.text(Cvcus01y.CUST_ADDR_LINE_1, "1 New Street");
+            t.files.get(DataSet.CUSTDATA).rewrite(customer.raw());
+        }
+        t.press(Aid.PF5);
+        assertThat(t.shown("ERRMSG")).isEqualTo("Record changed by some one else. Please review");
         nothingSaved();
+    }
+
+    @Test
+    @DisplayName("COCRDUPC 9300-CHECK-CHANGE-IN-REC, card changed by someone else")
+    void cardChangedByAnotherUser() {
+        t.start("COCRDUPC").press(Aid.ENTER, "ACCTSID", ACCT, "CARDSID", CARD).press(Aid.ENTER, "CRDNAME", "NEW NAME");
+        Rec card = t.record(DataSet.CARDDATA, Cvact02y.LAYOUT, CARD);
+        card.text(Cvact02y.CARD_EMBOSSED_NAME, "OTHER NAME");
+        t.files.get(DataSet.CARDDATA).rewrite(card.raw());
+        t.press(Aid.PF5);
+        assertThat(t.shown("ERRMSG")).isEqualTo("Record changed by some one else. Please review");
+        assertThat(t.shown("CRDNAME")).isEqualTo("OTHER NAME");
+        assertThat(t.files.get(DataSet.CARDDATA).read(CARD)).contains(card.raw());
     }
 
     @ParameterizedTest(name = "{0} 9200-GETCARDXREF-BYACCT, 9300-GETACCTDATA-BYACCT, 9400-GETCUSTDATA-BYCUST: READ of {1}")
@@ -162,16 +210,77 @@ class FileErrorTest {
         assertThat(t.account(ACCT).num(Cvact01y.ACCT_CURR_BAL)).isZero();
     }
 
-    @Test
-    @DisplayName("COBIL00C READPREV-TRANSACT-FILE: TRAN-ID stays HIGH-VALUES and the ADD fails")
-    void lastTransactionNotRead() {
-        t.start("COBIL00C").fail(CicsFile.TRANSACT, Command.BROWSE).press(Aid.ENTER, "ACTIDIN", ACCT, "CONFIRM", "Y");
-        assertThat(t.terminal.abend()).contains("abend ASRA");
+    @ParameterizedTest(name = "COBIL00C {0} of TRANSACT ends with {1}: ENDBR after a failed STARTBR, or ADD 1 to HIGH-VALUES after a failed READPREV")
+    @CsvSource({"BROWSE,AEIP", "BROWSE_AFTER_START,ASRA"})
+    void lastTransactionNotRead(Command command, String abendCode) {
+        t.start("COBIL00C").fail(CicsFile.TRANSACT, command).press(Aid.ENTER, "ACTIDIN", ACCT, "CONFIRM", "Y");
+        assertThat(t.terminal.abend()).contains("abend " + abendCode);
         assertThat(t.files.get(DataSet.TRANSACT).records()).isEmpty();
     }
 
-    @ParameterizedTest(name = "COTRN02C {0} of TRANSACT (READPREV-TRANSACT-FILE, WRITE-TRANSACT-FILE)")
-    @CsvSource({"BROWSE,Unable to lookup Transaction...", "WRITE,Unable to Add Transaction..."})
+    @Test
+    @DisplayName("COBIL00C READ-CXACAIX-FILE: the payment goes on without a card number")
+    void crossReferenceNotRead() {
+        t.start("COBIL00C").fail(CicsFile.CXACAIX, Command.READ).press(Aid.ENTER, "ACTIDIN", ACCT, "CONFIRM", "Y");
+        assertThat(t.shown("ERRMSG")).isEqualTo("Payment successful.  Your Transaction ID is 0000000000000001.");
+        assertThat(t.record(DataSet.TRANSACT, Cvtra05y.LAYOUT, "0000000000000001").text(Cvtra05y.TRAN_CARD_NUM)).isBlank();
+        assertThat(t.account(ACCT).num(Cvact01y.ACCT_CURR_BAL)).isZero();
+    }
+
+    @ParameterizedTest(name = "{0} {2} of {1}: NOTFND")
+    @CsvSource({
+        "COBIL00C,ACCTDAT,READ_UPDATE,Account ID NOT found...",
+        "COBIL00C,ACCTDAT,REWRITE,Account ID NOT found...",
+        "COUSR02C,USRSEC,READ_UPDATE,Unable to Update User...",
+        "COUSR02C,USRSEC,REWRITE,User ID NOT found...",
+        "COUSR03C,USRSEC,READ_UPDATE,Unable to Update User...",
+        "COUSR03C,USRSEC,DELETE,User ID NOT found...",
+    })
+    void recordDeletedByAnotherUser(String program, CicsFile file, Command command, String message) {
+        t.start(program);
+        if (file == CicsFile.ACCTDAT) {
+            t.answer(file, command, Resp.NOTFND).press(Aid.ENTER, "ACTIDIN", ACCT, "CONFIRM", "Y");
+        } else {
+            t.press(Aid.ENTER, "USRIDIN", "USER0001").answer(file, command, Resp.NOTFND);
+            if (program.equals("COUSR02C")) {
+                t.press(Aid.PF5, "LNAME", "C");
+            } else {
+                t.press(Aid.PF5);
+            }
+        }
+        assertThat(t.shown("ERRMSG")).isEqualTo(message);
+    }
+
+    @ParameterizedTest(name = "{0} READNEXT and READPREV of {1}")
+    @CsvSource({"COTRN00C,TRANSACT,Unable to lookup transaction...", "COUSR00C,USRSEC,Unable to lookup User..."})
+    void listInterrupted(String program, CicsFile file, String message) {
+        for (int i = 1; i <= 25; i++) {
+            t.addTransaction(String.format("%016d", i));
+            t.addUser(String.format("Z%07d", i));
+        }
+        t.start(program).press(Aid.PF8).fail(file, Command.BROWSE_AFTER_START).press(Aid.PF7);
+        assertThat(t.shown("ERRMSG")).isEqualTo(message);
+
+        OnlineFixture first = new OnlineFixture();
+        first.addTransaction("0000000000000001");
+        first.fail(file, Command.BROWSE_AFTER_START).start(program);
+        assertThat(first.shown("ERRMSG")).isEqualTo(message);
+    }
+
+    @Test
+    @DisplayName("COCRDLIC 9000-READ-FORWARD and 9100-READ-BACKWARDS: READNEXT and READPREV of CARDDAT")
+    void cardListInterrupted() {
+        t.start("COCRDLIC").press(Aid.PF8).press(Aid.PF8).fail(CicsFile.CARDDAT, Command.BROWSE_AFTER_START).press(Aid.PF7);
+        assertThat(t.shown("ERRMSG")).isEqualTo(fileError("CARDDAT"));
+        assertThat(t.shown("CRDNUM1")).isEmpty();
+
+        OnlineFixture first = new OnlineFixture();
+        first.fail(CicsFile.CARDDAT, Command.BROWSE_AFTER_START).start("COCRDLIC");
+        assertThat(first.shown("ERRMSG")).isEqualTo(fileError("CARDDAT"));
+    }
+
+    @ParameterizedTest(name = "COTRN02C {0} of TRANSACT (STARTBR-TRANSACT-FILE, READPREV-TRANSACT-FILE, WRITE-TRANSACT-FILE)")
+    @CsvSource({"BROWSE,Unable to lookup Transaction...", "BROWSE_AFTER_START,Unable to lookup Transaction...", "WRITE,Unable to Add Transaction..."})
     void transactionNotAdded(Command command, String message) {
         t.start("COTRN02C").fail(CicsFile.TRANSACT, command).press(Aid.ENTER, "ACTIDIN", ACCT, "TTYPCD", "01", "TCATCD", "0001",
                 "TRNSRC", "POS", "TDESC", "X", "TRNAMT", "+00000001.00", "TORIGDT", "2022-07-18", "TPROCDT", "2022-07-18",

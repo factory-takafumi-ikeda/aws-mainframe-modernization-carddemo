@@ -21,6 +21,7 @@ public final class Ebcdic {
             String s = new String(new byte[] {(byte) b}, cp037);
             WEIGHT[s.charAt(0)] = b;
         }
+        WEIGHT['\u0085'] = 0x15; // Java decodes both X'15' (next line) and X'25' (line feed) as '\n'
     }
 
     /** Orders strings of equal length byte by byte, as VSAM keys and SORT CH fields. */

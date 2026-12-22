@@ -68,6 +68,9 @@ tasks.processResources {
     from("../app/jcl/DUSRSECJ.jcl") {
         into("jcl")
     }
+    from(files("../app/data/ASCII", "../app/data/EBCDIC/AWS.M2.CARDDEMO.DALYTRAN.PS.INIT")) {
+        into("data")
+    }
 }
 
 tasks.withType<JavaCompile> {

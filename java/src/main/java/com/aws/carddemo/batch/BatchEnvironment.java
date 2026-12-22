@@ -28,6 +28,11 @@ public final class BatchEnvironment {
     private final Map<DataSet, IndexedFile> indexed = new EnumMap<>(DataSet.class);
     private final Map<DataSet, List<String>> sequential = new EnumMap<>(DataSet.class);
     private final Set<DataSet> written = new LinkedHashSet<>();
+    private final Map<DataSet, Before> newInStep = new EnumMap<>(DataSet.class);
+
+    /** What this environment knew of a data set before the current step created it. */
+    private record Before(List<String> records, boolean written) {
+    }
 
     public BatchEnvironment(RecordStore store, CobolClock clock, PrintStream sysout) {
         this.store = store;
@@ -83,6 +88,10 @@ public final class BatchEnvironment {
     /** OPEN OUTPUT of a sequential data set; records added to the returned list are written in order. */
     public List<String> openSequentialOutput(DataSet ds) {
         List<String> out = new ArrayList<>();
+        // EXPORT.DATA is defined as a KSDS before the program opens it.
+        if (!ds.indexed() && ds != DataSet.EXPORT_DATA) {
+            newInStep.putIfAbsent(ds, new Before(sequential.get(ds), written.contains(ds)));
+        }
         sequential.put(ds, out);
         indexed.remove(ds);
         written.add(ds);
@@ -91,6 +100,33 @@ public final class BatchEnvironment {
 
     public boolean exists(DataSet ds) {
         return indexed.containsKey(ds) || sequential.containsKey(ds) || store.exists(ds);
+    }
+
+    /** Keeps what the step wrote: DISP=(NEW,CATLG). */
+    void endStep() {
+        newInStep.clear();
+    }
+
+    /**
+     * Drops the sequential data sets the abended step created, as DISP=(NEW,CATLG,DELETE) does. Updates
+     * of VSAM files stay.
+     */
+    void abendStep() {
+        newInStep.forEach((ds, before) -> {
+            sequential.remove(ds);
+            written.remove(ds);
+            if (!ds.generation()) {
+                store.delete(ds);
+                return;
+            }
+            if (before.records() != null) {
+                sequential.put(ds, before.records());
+            }
+            if (before.written()) {
+                written.add(ds);
+            }
+        });
+        newInStep.clear();
     }
 
     /** Writes every data set opened for output or I-O to the store. */

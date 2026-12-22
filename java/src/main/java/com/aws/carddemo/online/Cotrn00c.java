@@ -6,6 +6,7 @@ import com.aws.carddemo.cobol.Text;
 import com.aws.carddemo.copybook.Cocom01y;
 import com.aws.carddemo.copybook.Cvtra05y;
 import com.aws.carddemo.record.Rec;
+import java.math.BigDecimal;
 
 /** COTRN00C (transaction CT00, map COTRN00): lists the transactions of TRANSACT. */
 public final class Cotrn00c extends ListSupport {
@@ -50,7 +51,16 @@ public final class Cotrn00c extends ListSupport {
         String ts = tranRecord.text(Cvtra05y.TRAN_ORIG_TS);
         map.set("TDATE" + two(row), ts.substring(5, 7) + "/" + ts.substring(8, 10) + "/" + ts.substring(2, 4));
         map.set("TDESC" + two(row), tranRecord.text(Cvtra05y.TRAN_DESC));
-        map.set("TAMT0" + two(row), WS_TRAN_AMT.format(tranRecord.num(Cvtra05y.TRAN_AMT)));
+        map.set("TAMT0" + two(row), editedAmount(tranRecord));
+    }
+
+    /**
+     * TRAN-AMT moved to an edited item. The record that the initial load puts into TRANSACT has
+     * X'00' there, which PACK and ED on z/OS turn into zero instead of a data exception.
+     */
+    static String editedAmount(Rec transaction) {
+        return WS_TRAN_AMT.format(Text.isLowValues(transaction.text(Cvtra05y.TRAN_AMT))
+                ? BigDecimal.ZERO : transaction.num(Cvtra05y.TRAN_AMT));
     }
 
     /** INITIALIZE-TRAN-DATA. */

@@ -12,4 +12,7 @@ public interface RecordStore {
 
     /** Replaces the content of a data set. */
     void write(DataSet ds, List<String> records);
+
+    /** Deletes a sequential data set, if it exists. */
+    void delete(DataSet ds);
 }

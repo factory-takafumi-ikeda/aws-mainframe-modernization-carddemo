@@ -8,8 +8,10 @@ import com.aws.carddemo.cics.FailingFileControl;
 import com.aws.carddemo.cics.FileControl;
 import com.aws.carddemo.cics.Programs;
 import com.aws.carddemo.cics.Region;
+import com.aws.carddemo.cics.Resp;
 import com.aws.carddemo.cics.Terminal;
 import com.aws.carddemo.cobol.CobolClock;
+import com.aws.carddemo.cobol.Text;
 import com.aws.carddemo.copybook.Cocom01y;
 import com.aws.carddemo.copybook.Cvact01y;
 import com.aws.carddemo.copybook.Cvact03y;
@@ -62,10 +64,19 @@ final class OnlineFixture {
         return this;
     }
 
+    OnlineFixture answer(CicsFile file, FailingFileControl.Command command, Resp resp) {
+        fileControl.answer(file, command, resp);
+        return this;
+    }
+
     void addTransaction(String id) {
         Rec r = Rec.workingStorage(Cvtra05y.LAYOUT);
         r.text(Cvtra05y.TRAN_ID, id);
         files.get(DataSet.TRANSACT).write(r.raw());
+    }
+
+    void addUser(String id) {
+        files.get(DataSet.USRSEC).write(Text.move(id, 8) + Text.move("First", 20) + Text.move("Last", 20) + "PASSWORDU" + " ".repeat(23));
     }
 
     /** Enters the program from the main menu. */
