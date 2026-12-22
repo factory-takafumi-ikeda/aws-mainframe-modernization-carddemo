@@ -1,6 +1,7 @@
 package com.aws.carddemo.online;
 
 import com.aws.carddemo.bms.Color;
+import com.aws.carddemo.cics.Resp;
 import com.aws.carddemo.cics.Task;
 import com.aws.carddemo.cobol.Numval;
 import com.aws.carddemo.cobol.Pic;
@@ -126,7 +127,11 @@ public final class Corpt00c extends OnlineSupport {
             throw reject("CONFIRM", "Please confirm to print the " + wsReportName + " report...");
         }
         switch (confirm) {
-            case "Y", "y" -> task.submitJob(jobLines(startDate, endDate));
+            case "Y", "y" -> {
+                if (task.submitJob(jobLines(startDate, endDate)) != Resp.NORMAL) {
+                    throw reject("MONTHLY", "Unable to Write TDQ (JOBS)...");
+                }
+            }
             case "N", "n" -> {
                 initializeAllFields();
                 errFlg = true;

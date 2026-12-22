@@ -13,8 +13,8 @@ import com.aws.carddemo.copybook.Cocom01y;
  * file, the field names and the messages: ten records per page, PF7 backward, PF8 forward.
  *
  * <p>SEND does not return to CICS, so a message set while the page is read is sent at once and
- * the page is sent after it. ENDBR after a STARTBR that found no record is ignored here; CICS
- * would raise INVREQ and end the task instead of leaving the message on the screen.
+ * the page is sent after it. When STARTBR finds no record (an empty file, or a start key after
+ * the last one) the programs still reach ENDBR, which ends the task with AEIP.
  */
 abstract class ListSupport extends OnlineSupport {
 
@@ -144,6 +144,7 @@ abstract class ListSupport extends OnlineSupport {
         String first = commarea.text(paging.first);
         key = Text.isBlank(first) ? Text.lowValues(first.length()) : first;
         nextPage(true);
+        map.cursor(searchField);
         if (pageNum() > 1) {
             processPageBackward();
         } else {
@@ -157,6 +158,7 @@ abstract class ListSupport extends OnlineSupport {
     private void processPf8Key() {
         String last = commarea.text(paging.last);
         key = Text.isBlank(last) ? HIGH_VALUES.repeat(last.length()) : last;
+        map.cursor(searchField);
         if (nextPage()) {
             processPageForward();
         } else {
@@ -195,6 +197,7 @@ abstract class ListSupport extends OnlineSupport {
                 commarea.num(paging.pageNum, pageNum() + 1);
             }
         }
+        browse.end();
         map.set("PAGENUM", commarea.text(paging.pageNum));
         map.set(searchField, "");
         sendListScreen();
@@ -225,6 +228,7 @@ abstract class ListSupport extends OnlineSupport {
                 commarea.num(paging.pageNum, more() && pageNum() > 1 ? pageNum() - 1 : 1);
             }
         }
+        browse.end();
         map.set("PAGENUM", commarea.text(paging.pageNum));
         sendListScreen();
     }

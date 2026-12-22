@@ -144,7 +144,7 @@ public final class Coactupc extends AccountEdits {
     private final Map<String, String> enteredAmounts = new HashMap<>();
 
     public Coactupc() {
-        super("COACTUPC", "CAUP", "COACTUP", WS_THIS_PROGCOMMAREA, " Cross ref file. Resp:");
+        super("COACTUPC", "CAUP", "COACTUP", WS_THIS_PROGCOMMAREA);
     }
 
     private char action() {

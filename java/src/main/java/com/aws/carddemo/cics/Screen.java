@@ -140,7 +140,7 @@ public final class Screen {
 
     /**
      * RECEIVE MAP: fields with the modified data tag are transmitted without their X'00'
-     * characters and padded as JUSTIFY says; the others arrive as LOW-VALUES with length 0.
+     * characters and padded as JUSTIFY says, where a transmitted blank counts as data; the others arrive as LOW-VALUES with length 0.
      * Returns false (MAPFAIL) when no field is transmitted.
      */
     boolean receiveMap(SymbolicMap into) {
@@ -168,9 +168,7 @@ public final class Screen {
             item.length = data.length();
             if (f.justifyRight()) {
                 String fill = f.fillZero() ? "0" : " ";
-                String significant = data.stripTrailing();
-                item.data = significant.isEmpty() ? data + " ".repeat(f.length() - data.length())
-                        : fill.repeat(f.length() - significant.length()) + significant;
+                item.data = fill.repeat(f.length() - data.length()) + data;
             } else {
                 item.data = Text.move(data, f.length());
             }

@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /** File control over data sets held in memory (command line runner and unit tests). */
-public final class MemoryFileControl extends FileControl {
+public class MemoryFileControl extends FileControl {
 
     private final Function<DataSet, IndexedFile> dataSets;
     private final Deque<Runnable> undo = new ArrayDeque<>();
@@ -23,7 +23,7 @@ public final class MemoryFileControl extends FileControl {
     }
 
     @Override
-    public Read read(CicsFile file, String ridfld) {
+    protected Read fetch(CicsFile file, String ridfld) {
         if (file.alternate()) {
             List<String> all = file(file).readAllByAlternate(ridfld);
             if (all.isEmpty()) {
@@ -35,12 +35,12 @@ public final class MemoryFileControl extends FileControl {
     }
 
     @Override
-    protected Read readLocked(CicsFile file, String ridfld) {
-        return read(file, ridfld);
+    protected Read fetchLocked(CicsFile file, String ridfld) {
+        return fetch(file, ridfld);
     }
 
     @Override
-    public Resp write(CicsFile file, String record) {
+    protected Resp insert(CicsFile file, String record) {
         IndexedFile f = file(file);
         if (!f.write(record)) {
             return Resp.DUPREC;

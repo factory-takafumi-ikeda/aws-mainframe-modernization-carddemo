@@ -24,12 +24,8 @@ abstract class AccountSupport extends AccountCardSupport {
     boolean foundAcct;
     boolean foundCust;
 
-    private final String crossRefText;
-
-    /** @param crossRefText the blanks in "Cross ref file.  Resp:" differ between the programs */
-    AccountSupport(String program, String transid, String mapset, Layout progCommarea, String crossRefText) {
+    AccountSupport(String program, String transid, String mapset, Layout progCommarea) {
         super(program, transid, mapset, progCommarea);
-        this.crossRefText = crossRefText;
     }
 
     /**
@@ -58,7 +54,7 @@ abstract class AccountSupport extends AccountCardSupport {
         }
         inputError = true;
         acctFilter = Flag.NOT_OK;
-        notRead(CicsFile.CXACAIX, read.resp(), "Account:" + acctId + " not found in" + crossRefText, " Reas:");
+        notRead(CicsFile.CXACAIX, read.resp(), "Account:" + acctId + " not found in Cross ref file.  Resp:", " Reas:");
         return false;
     }
 

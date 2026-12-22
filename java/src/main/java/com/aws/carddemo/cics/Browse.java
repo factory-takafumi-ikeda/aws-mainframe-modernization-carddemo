@@ -1,9 +1,10 @@
 package com.aws.carddemo.cics;
 
+import com.aws.carddemo.cobol.AbendException;
 import com.aws.carddemo.cobol.Text;
 
 /**
- * One browse of a file by its prime key: STARTBR, READNEXT, READPREV.
+ * One browse of a file by its prime key: STARTBR, READNEXT, READPREV, ENDBR.
  *
  * <p>The first read after STARTBR returns the record the browse is positioned on, and a change
  * of direction returns the last record again, as in CICS. A READPREV right after a STARTBR
@@ -31,7 +32,13 @@ public final class Browse {
             return;
         }
         String wanted = Text.move(ridfld, length);
-        String record = files.atOrAfter(file, wanted, false);
+        String record;
+        try {
+            record = files.atOrAfter(file, wanted, false);
+        } catch (FileControl.IoError e) {
+            startResp = Resp.IOERR;
+            return;
+        }
         if (record == null) {
             startResp = Resp.NOTFND;
         } else {
@@ -50,26 +57,44 @@ public final class Browse {
         if (startResp != Resp.NORMAL) {
             return FileControl.Read.of(Resp.INVREQ);
         }
-        String record = atEnd ? null : files.atOrAfter(file, key, state == State.FORWARD);
-        return result(record, State.FORWARD);
+        try {
+            return result(atEnd ? null : files.atOrAfter(file, key, state == State.FORWARD), State.FORWARD);
+        } catch (FileControl.IoError e) {
+            return FileControl.Read.of(Resp.IOERR);
+        }
     }
 
     public FileControl.Read readPrev() {
         if (startResp != Resp.NORMAL) {
             return FileControl.Read.of(Resp.INVREQ);
         }
-        String record;
-        if (atEnd) {
-            record = files.before(file, null);
-            atEnd = false;
-        } else if (state == State.POSITIONED && !exact) {
+        if (!atEnd && state == State.POSITIONED && !exact) {
             return FileControl.Read.of(Resp.NOTFND);
-        } else if (state == State.BACKWARD) {
-            record = files.before(file, key);
-        } else {
-            record = files.atOrAfter(file, key, false);
         }
-        return result(record, State.BACKWARD);
+        try {
+            return result(previous(), State.BACKWARD);
+        } catch (FileControl.IoError e) {
+            return FileControl.Read.of(Resp.IOERR);
+        }
+    }
+
+    private String previous() {
+        if (atEnd) {
+            atEnd = false;
+            return files.before(file, null);
+        }
+        return state == State.BACKWARD ? files.before(file, key) : files.atOrAfter(file, key, false);
+    }
+
+    /**
+     * ENDBR. Without RESP, the INVREQ (RESP2 35) for a browse that never started ends the task
+     * with AEIP, so a STARTBR that found no record ends in an abend when the program goes on to
+     * ENDBR.
+     */
+    public void end() {
+        if (startResp != Resp.NORMAL) {
+            throw new AbendException("AEIP", "ENDBR INVREQ (RESP2 35) on " + file);
+        }
     }
 
     private FileControl.Read result(String record, State next) {

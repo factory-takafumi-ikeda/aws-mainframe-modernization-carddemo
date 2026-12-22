@@ -5,6 +5,7 @@ import com.aws.carddemo.cics.Browse;
 import com.aws.carddemo.cics.CicsFile;
 import com.aws.carddemo.cics.FileControl;
 import com.aws.carddemo.cics.Resp;
+import com.aws.carddemo.cobol.AbendException;
 import com.aws.carddemo.cobol.EditedPicture;
 import com.aws.carddemo.cobol.Pic;
 import com.aws.carddemo.cobol.Text;
@@ -206,7 +207,12 @@ public final class Cobil00c extends OnlineSupport {
     private String lastTransactionId() {
         Browse browse = task.files().startBrowse(CicsFile.TRANSACT, "\u00ff".repeat(16));
         FileControl.Read read = browse.readPrev();
-        return read.resp() == Resp.NORMAL ? Rec.of(Cvtra05y.LAYOUT, read.record()).text(Cvtra05y.TRAN_ID) : "0".repeat(16);
+        return switch (read.resp()) {
+            case NORMAL -> Rec.of(Cvtra05y.LAYOUT, read.record()).text(Cvtra05y.TRAN_ID);
+            case ENDFILE -> "0".repeat(16);
+            // The program goes on with TRAN-ID = HIGH-VALUES, which is not numeric data for ADD 1 TO WS-TRAN-ID-NUM.
+            default -> throw new AbendException("ASRA", "Unable to lookup Transaction...");
+        };
     }
 
     /** WRITE-TRANSACT-FILE. */

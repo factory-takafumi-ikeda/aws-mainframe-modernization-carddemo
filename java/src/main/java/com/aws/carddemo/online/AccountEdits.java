@@ -19,8 +19,8 @@ abstract class AccountEdits extends AccountSupport {
     /** WS-NON-KEY-FLAGS by screen field, in the order of the edits, which is also the order of the cursor checks. */
     final Map<String, Flag> flags = new LinkedHashMap<>();
 
-    AccountEdits(String program, String transid, String mapset, Layout progCommarea, String crossRefText) {
-        super(program, transid, mapset, progCommarea, crossRefText);
+    AccountEdits(String program, String transid, String mapset, Layout progCommarea) {
+        super(program, transid, mapset, progCommarea);
     }
 
     static boolean wrong(Flag flag) {

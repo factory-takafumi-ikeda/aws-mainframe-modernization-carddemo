@@ -10,7 +10,7 @@ import java.math.BigDecimal;
  *   [sp][+|-][sp][$][sp]digits[.[digits]][sp]
  *   [sp][$][sp]digits[.[digits]][sp][+|-|CR|DB][sp]
  * </pre>
- * Commas are allowed between digits of the integer part for NUMVAL-C. The value is returned as
+ * NUMVAL-C allows single commas between two digits of the integer part. The value is returned as
  * an exact decimal; the receiving item then applies its own truncation.
  */
 public final class Numval {
@@ -70,7 +70,8 @@ public final class Numval {
                 }
             } else if (c == '.' && !seenPoint) {
                 seenPoint = true;
-            } else if (c == ',' && currency && !seenPoint && anyDigit) {
+            } else if (c == ',' && currency && !seenPoint && anyDigit
+                    && i + 1 < n && Character.isDigit(s.charAt(i + 1))) {
                 // thousands separator
             } else {
                 break;

@@ -34,6 +34,12 @@ class NumvalTest {
         "-1-|3",
         "1.2.3|4",
         "+1CR|3",
+        "'1,'|2",
+        "'1,,000'|2",
+        "'1,.5'|2",
+        "',1'|1",
+        "'1, '|2",
+        "'1.2,3'|4",
     })
     void reportsFirstInvalidPosition(String arg, int position) {
         assertThat(Numval.testNumvalC(arg)).isEqualTo(position);

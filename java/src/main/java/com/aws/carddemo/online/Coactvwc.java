@@ -25,7 +25,7 @@ public final class Coactvwc extends AccountSupport {
     private static final String WS_PROMPT_FOR_INPUT = "Enter or update id of account to display";
 
     public Coactvwc() {
-        super("COACTVWC", "CAVW", "COACTVW", WS_THIS_PROGCOMMAREA, " Cross ref file.  Resp:");
+        super("COACTVWC", "CAVW", "COACTVW", WS_THIS_PROGCOMMAREA);
     }
 
     /** 0000-MAIN. */

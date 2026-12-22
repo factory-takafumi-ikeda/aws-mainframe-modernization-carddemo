@@ -3,7 +3,9 @@ package com.aws.carddemo.online;
 import com.aws.carddemo.batch.DataSet;
 import com.aws.carddemo.batch.RecordFiles;
 import com.aws.carddemo.cics.Aid;
-import com.aws.carddemo.cics.MemoryFileControl;
+import com.aws.carddemo.cics.CicsFile;
+import com.aws.carddemo.cics.FailingFileControl;
+import com.aws.carddemo.cics.FileControl;
 import com.aws.carddemo.cics.Programs;
 import com.aws.carddemo.cics.Region;
 import com.aws.carddemo.cics.Terminal;
@@ -12,6 +14,7 @@ import com.aws.carddemo.copybook.Cocom01y;
 import com.aws.carddemo.copybook.Cvact01y;
 import com.aws.carddemo.copybook.Cvact03y;
 import com.aws.carddemo.copybook.Cvcus01y;
+import com.aws.carddemo.copybook.Cvtra05y;
 import com.aws.carddemo.record.Layout;
 import com.aws.carddemo.record.Rec;
 import com.aws.carddemo.vsam.IndexedFile;
@@ -31,8 +34,9 @@ final class OnlineFixture {
     final Map<DataSet, IndexedFile> files = new EnumMap<>(DataSet.class);
     final List<String> jobs = new ArrayList<>();
     final Terminal terminal = new Terminal();
-    private final Region region = new Region(CobolClock.fixed("2022071812345678"), jobs::addAll);
-    private final MemoryFileControl fileControl = new MemoryFileControl(files::get);
+    private final Region region = new Region(CobolClock.fixed("2022071812345678"), this::submit);
+    private final FailingFileControl fileControl = new FailingFileControl(files::get);
+    boolean internalReaderFails;
 
     OnlineFixture() {
         for (DataSet ds : List.of(DataSet.ACCTDATA, DataSet.CARDDATA, DataSet.CARDXREF, DataSet.CUSTDATA)) {
@@ -44,6 +48,24 @@ final class OnlineFixture {
         IndexedFile users = DataSet.USRSEC.newIndexedFile();
         users.load(InitialUsers.records());
         files.put(DataSet.USRSEC, users);
+    }
+
+    private void submit(List<String> jcl) {
+        if (internalReaderFails) {
+            throw new FileControl.IoError("JOBS", null);
+        }
+        jobs.addAll(jcl);
+    }
+
+    OnlineFixture fail(CicsFile file, FailingFileControl.Command command) {
+        fileControl.fail(file, command);
+        return this;
+    }
+
+    void addTransaction(String id) {
+        Rec r = Rec.workingStorage(Cvtra05y.LAYOUT);
+        r.text(Cvtra05y.TRAN_ID, id);
+        files.get(DataSet.TRANSACT).write(r.raw());
     }
 
     /** Enters the program from the main menu. */

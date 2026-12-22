@@ -22,7 +22,9 @@ public final class Coadm01c extends MenuSupport {
     @Override
     void select(Option option) {
         // HANDLE CONDITION PGMIDERR(PGMIDERR-ERR-PARA): the Db2 options belong to an optional module.
+        // The context is already 0 when the XCTL fails, so the next key shows the menu afresh.
         if (!task.programInstalled(option.program())) {
+            prepareTransfer();
             map.color("ERRMSG", Color.GREEN);
             wsMessage = "This option is not installed ...";
             return;

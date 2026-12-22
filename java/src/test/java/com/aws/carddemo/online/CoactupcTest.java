@@ -99,4 +99,27 @@ class CoactupcTest {
         assertThat(c.num(Cvcus01y.CUST_FICO_CREDIT_SCORE)).isEqualByComparingTo("700");
         assertThat(t.account(ACCT).num(Cvact01y.ACCT_CURR_BAL)).isEqualByComparingTo("194.00");
     }
+    @ParameterizedTest
+    @CsvSource({"'1,'", "'1,,000'"})
+    void aCommaNeedsADigitOnBothSides(String typed) {
+        open().press(Aid.ENTER, "ACRDLIM", typed);
+        assertThat(t.shown("ERRMSG")).isEqualTo("Credit Limit is not valid");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"OPNYEAR,Open Date : Year must be supplied.", "ACSPH1A,Phone Number 1: Area code must be supplied."})
+    void anErasedRightJustifiedFieldKeepsItsAsterisk(String field, String message) {
+        open().press(Aid.ENTER, field, "");
+        assertThat(t.shown("ERRMSG")).isEqualTo(message);
+        t.press(Aid.PF5);
+        assertThat(t.shown(field)).isEqualTo("*");
+        assertThat(t.shown("ERRMSG")).isEqualTo(message);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"COACTVWC", "COACTUPC"})
+    void missingAccount(String program) {
+        t.start(program).press(Aid.ENTER, "ACCTSID", "00000000999");
+        assertThat(t.shown("ERRMSG")).startsWith("Account:00000000999 not found in Cross ref file.  Resp:000000013");
+    }
 }

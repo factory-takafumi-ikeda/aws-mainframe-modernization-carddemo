@@ -2,6 +2,7 @@ package com.aws.carddemo.cics;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * CICS file control over the VSAM data sets, with the RESP code of each command. Updates
@@ -19,23 +20,42 @@ public abstract class FileControl {
         }
     }
 
+    /** A read or write that the data set could not carry out; the command answers IOERR. */
+    public static final class IoError extends RuntimeException {
+        public IoError(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /**
      * EXEC CICS READ. Through a path with non-unique keys, the first record is returned with
      * DUPKEY when more records have the same key.
      */
-    public abstract Read read(CicsFile file, String ridfld);
+    public final Read read(CicsFile file, String ridfld) {
+        try {
+            return fetch(file, ridfld);
+        } catch (IoError e) {
+            return Read.of(Resp.IOERR);
+        }
+    }
 
     /** EXEC CICS READ UPDATE: the record stays locked until the unit of work ends. */
     public final Read readUpdate(CicsFile file, String ridfld) {
-        Read read = readLocked(file, ridfld);
-        if (read.record() != null) {
-            held.put(file, keyOf(file, read.record()));
+        try {
+            Read read = fetchLocked(file, ridfld);
+            if (read.record() != null) {
+                held.put(file, keyOf(file, read.record()));
+            }
+            return read;
+        } catch (IoError e) {
+            return Read.of(Resp.IOERR);
         }
-        return read;
     }
 
     /** EXEC CICS WRITE: DUPREC when the key exists. */
-    public abstract Resp write(CicsFile file, String record);
+    public final Resp write(CicsFile file, String record) {
+        return respOf(() -> insert(file, record));
+    }
 
     /** EXEC CICS REWRITE: INVREQ unless {@link #readUpdate} holds the record with this key. */
     public final Resp rewrite(CicsFile file, String record) {
@@ -43,16 +63,28 @@ public abstract class FileControl {
             return Resp.INVREQ;
         }
         held.remove(file);
-        return replace(file, record);
+        return respOf(() -> replace(file, record));
     }
 
     /** EXEC CICS DELETE without RIDFLD: INVREQ unless {@link #readUpdate} holds a record. */
     public final Resp delete(CicsFile file) {
         String key = held.remove(file);
-        return key == null ? Resp.INVREQ : remove(file, key);
+        return key == null ? Resp.INVREQ : respOf(() -> remove(file, key));
     }
 
-    protected abstract Read readLocked(CicsFile file, String ridfld);
+    private static Resp respOf(Supplier<Resp> command) {
+        try {
+            return command.get();
+        } catch (IoError e) {
+            return Resp.IOERR;
+        }
+    }
+
+    protected abstract Read fetch(CicsFile file, String ridfld);
+
+    protected abstract Read fetchLocked(CicsFile file, String ridfld);
+
+    protected abstract Resp insert(CicsFile file, String record);
 
     protected abstract Resp replace(CicsFile file, String record);
 

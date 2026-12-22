@@ -315,6 +315,11 @@ public final class Cocrdlic extends CardSupport {
     private void readForward() {
         clearRows();
         Browse browse = task.files().startBrowse(CicsFile.CARDDAT, ridCardNum);
+        readPage(browse);
+        browse.end();
+    }
+
+    private void readPage(Browse browse) {
         int counter = 0;
         prog.text(WS_CA_NEXT_PAGE_IND, "Y");
         while (true) {
@@ -381,6 +386,11 @@ public final class Cocrdlic extends CardSupport {
         prog.text(WS_CA_LAST_CARD_NUM, prog.text(WS_CA_FIRST_CARD_NUM));
         prog.text(WS_CA_LAST_CARD_ACCT_ID, prog.text(WS_CA_FIRST_CARD_ACCT_ID));
         Browse browse = task.files().startBrowse(CicsFile.CARDDAT, ridCardNum);
+        readPageBackwards(browse);
+        browse.end();
+    }
+
+    private void readPageBackwards(Browse browse) {
         prog.text(WS_CA_NEXT_PAGE_IND, "Y");
         int counter = WS_MAX_SCREEN_LINES + 1;
         while (counter > 0) {

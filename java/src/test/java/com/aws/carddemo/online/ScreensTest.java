@@ -22,6 +22,7 @@ class ScreensTest {
         "COCRDSLC,CCRDSLA", "COCRDUPC,CCRDUPA", "COTRN00C,COTRN0A", "COTRN01C,COTRN1A", "COTRN02C,COTRN2A",
         "COBIL00C,COBIL0A", "CORPT00C,CORPT0A", "COUSR00C,COUSR0A", "COUSR01C,COUSR1A", "COUSR02C,COUSR2A", "COUSR03C,COUSR3A"})
     void firstDisplay(String program, String map) {
+        t.addTransaction("0000000000000001");
         t.start(program);
         assertThat(t.terminal.abend()).isNull();
         assertThat(t.terminal.screen().map().map()).isEqualTo(map);
@@ -92,5 +93,63 @@ class ScreensTest {
             assertThat(BmsParser.mapset(mapset).named()).containsKeys("TRNNAME", "PGMNAME", "ERRMSG");
         }
         assertThat(Programs.transactionOf("COBIL00C")).isEqualTo("CB00");
+    }
+    @Test
+    void anUninstalledAdministratorOptionResetsTheContext() {
+        t.start("COADM01C").press(Aid.ENTER, "OPTION", "6");
+        assertThat(t.shown("ERRMSG")).isEqualTo("This option is not installed ...");
+        t.press(Aid.ENTER, "OPTION", "2");
+        assertThat(t.shown("PGMNAME")).isEqualTo("COADM01C");
+        assertThat(t.shown("ERRMSG")).isEmpty();
+        t.press(Aid.ENTER, "OPTION", "2");
+        assertThat(t.shown("PGMNAME")).isEqualTo("COUSR01C");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"COTRN00C,TRNIDIN", "COUSR00C,USRIDIN"})
+    void pagingKeysPutTheCursorInTheSearchField(String program, String field) {
+        t.addTransaction("0000000000000001");
+        t.start(program).press(Aid.PF8);
+        assertThat(t.shown("ERRMSG")).isEqualTo("You are already at the bottom of the page...");
+        assertThat(t.terminal.screen().cursorField()).isEqualTo(field);
+        t.press(Aid.PF7);
+        assertThat(t.shown("ERRMSG")).isEqualTo("You are already at the top of the page...");
+        assertThat(t.terminal.screen().cursorField()).isEqualTo(field);
+    }
+
+    @Test
+    void anEmptyTransactionFileEndsTheListWithAeip() {
+        t.start("COTRN00C");
+        assertThat(t.terminal.abend()).contains("abend AEIP");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"COTRN00C,TRNIDIN,9999999999999999", "COUSR00C,USRIDIN,ZZZZZZZZ"})
+    void aStartKeyAfterTheLastRecordEndsTheListWithAeip(String program, String field, String key) {
+        t.addTransaction("0000000000000001");
+        t.start(program).press(Aid.ENTER, field, key);
+        assertThat(t.terminal.abend()).contains("abend AEIP");
+        t.press(Aid.ENTER);
+        assertThat(t.shown("PGMNAME")).isEqualTo("COSGN00C");
+    }
+
+    @Test
+    void blanksInARightJustifiedFieldAreData() {
+        t.start("COCRDUPC").press(Aid.ENTER, "ACCTSID", "00000000050", "CARDSID", "0500024453765740")
+                .press(Aid.ENTER, "CRDNAME", "NEW NAME", "EXPMON", "");
+        assertThat(t.shown("EXPMON")).isEqualTo("*");
+        t.press(Aid.ENTER);
+        assertThat(t.shown("EXPMON")).isEqualTo("*");
+        assertThat(t.shown("ERRMSG")).isEqualTo("Card expiry month must be between 1 and 12");
+        t.press(Aid.ENTER, "EXPMON", "3");
+        assertThat(t.shown("EXPMON")).isEqualTo("03");
+        assertThat(t.shown("INFOMSG")).isEqualTo("Changes validated.Press F5 to save");
+    }
+
+    @Test
+    void lettersInTheExpiryMonthCountByTheirLowOrderHalf() {
+        t.start("COCRDUPC").press(Aid.ENTER, "ACCTSID", "00000000050", "CARDSID", "0500024453765740")
+                .press(Aid.ENTER, "EXPMON", "AB");
+        assertThat(t.shown("INFOMSG")).isEqualTo("Changes validated.Press F5 to save");
     }
 }

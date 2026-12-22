@@ -68,10 +68,14 @@ abstract class MenuSupport extends OnlineSupport {
     /** Transfers control to the program of the option, or leaves a message and returns. */
     abstract void select(Option option);
 
-    Task.Exit transferTo(Option option) {
+    final void prepareTransfer() {
         commarea.text(Cocom01y.CDEMO_FROM_TRANID, wsTranid);
         commarea.text(Cocom01y.CDEMO_FROM_PROGRAM, wsPgmname);
         commarea.num(Cocom01y.CDEMO_PGM_CONTEXT, 0);
+    }
+
+    final Task.Exit transferTo(Option option) {
+        prepareTransfer();
         return task.xctl(option.program(), commarea.raw());
     }
 

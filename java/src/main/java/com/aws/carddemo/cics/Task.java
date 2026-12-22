@@ -105,8 +105,13 @@ public final class Task {
     }
 
     /** EXEC CICS WRITEQ TD QUEUE('JOBS'): the lines go to the internal reader as one job. */
-    public void submitJob(List<String> jcl) {
-        internalReader.accept(jcl);
+    public Resp submitJob(List<String> jcl) {
+        try {
+            internalReader.accept(jcl);
+            return Resp.NORMAL;
+        } catch (FileControl.IoError e) {
+            return Resp.IOERR;
+        }
     }
 
     /** EXEC CICS RETURN TRANSID COMMAREA. */
