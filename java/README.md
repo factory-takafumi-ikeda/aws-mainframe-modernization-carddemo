@@ -1,0 +1,167 @@
+# CardDemo in Java
+
+This is the CardDemo base application, converted from COBOL to a Java web application: the 17 CICS programs with their BMS screens, and the 14 batch programs with the SORT and IDCAMS steps of their jobs. VSAM files are tables in PostgreSQL. The optional modules (`app-authorization-ims-db2-mq`, `app-transaction-type-db2`, `app-vsam-mq`) are not converted.
+
+The results are meant to be the same as on the mainframe, to the cent and to the byte. Oddities of the original programs are therefore kept. They are listed in [Behavior that looks like a bug](#behavior-that-looks-like-a-bug).
+
+## Start
+
+With Docker:
+
+```
+cd java
+docker compose up --build
+```
+
+Open http://localhost:8080 and sign on as `USER0001` (user) or `ADMIN001` (administrator), password `PASSWORD`. The first start creates the tables and loads the sample data. `docker compose down --volumes` removes them again.
+
+Without Docker you need JDK 25 and PostgreSQL 16:
+
+```
+cd java
+./gradlew installDist
+export CARDDEMO_DB_URL=jdbc:postgresql://localhost:5432/carddemo CARDDEMO_DB_USER=carddemo CARDDEMO_DB_PASSWORD=...
+build/install/carddemo-batch/bin/carddemo-web
+```
+
+`CARDDEMO_PORT` changes the port and `TZ` the time zone of the dates on screens and in records.
+
+This is a demo. Like the original, it stores passwords as plain text, and it has no HTTPS. Compose publishes the port on this computer only.
+
+## Screens
+
+Each page is one BMS map with the same fields, messages and colors. The buttons under the screen and the keys F1 to F12 of the keyboard (with Shift, F13 to F24) are the function keys; **All keys** has the rest. A browser session is one terminal.
+
+When a transaction abends, the page shows the abend code and the way back to the sign-on screen. Other sessions are not affected.
+
+**Batch jobs** in the page header shows the jobs that ran, their DISPLAY output, and the latest reports. Reports requested on the screen CR00 appear there.
+
+## Batch jobs
+
+`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend. The exit code is the highest return code, or 16 after an abend.
+
+On the database, also while the web application is running:
+
+```
+docker compose run --rm app carddemo-batch TRANBKP POSTTRAN INTCALC TRANBKP COMBTRAN CREASTMT TRANREPT --db
+```
+
+From files to files, without a database:
+
+```
+build/install/carddemo-batch/bin/carddemo-batch TRANBKP POSTTRAN INTCALC TRANBKP COMBTRAN --in ../app/data/ASCII --out /tmp/out
+```
+
+(`--in` must also have the transaction master, `transact.txt`; an empty file is fine.)
+
+`carddemo-batch --help` lists the options. `--db --in DIR` replaces the data sets in the database with the files in `DIR` first.
+
+### Daily run
+
+`TRANBKP`, `POSTTRAN`, `INTCALC`, `TRANBKP`, `COMBTRAN`, then the reports `CREASTMT`, `TRANREPT` and `PRTCATBL`.
+
+- The first TRANBKP is needed. POSTTRAN opens the transaction master for OUTPUT, which fails when it holds records, and the sample data has one. POSTTRAN then abends with file status 37 and changes nothing.
+- Between the two TRANBKP runs the transaction master holds only what POSTTRAN wrote. The transactions from before the first TRANBKP, such as payments made on the screens, are only in its backup. On the mainframe that is an older generation of the backup data set. **Here the second TRANBKP replaces it**, so run the first one on its own with `--out DIR` if you want to keep them (`transact.bkup.txt`).
+- `INTCALC` takes its date from `--parm INTCALC=2022071800` (that is also the default, as in the JCL).
+- `TRANREPT` has two date ranges. SORT selects 2022-01-01 to 2022-07-06, fixed in the JCL. CBTRN03C reads the DATEPARM data set (`dateparm.txt`), or uses the same dates when there is none. `--parm TRANREPT=2022-01-01,2022-12-31` sets both, as the screen CR00 does.
+
+### Jobs
+
+| Job | Program | What it does |
+|---|---|---|
+| `POSTTRAN` | CBTRN02C | Posts the daily transactions |
+| `INTCALC` | CBACT04C | Calculates interest |
+| `TRANBKP`, `COMBTRAN` | IDCAMS, SORT | Backs up and empties the transaction master; loads backup and interest transactions |
+| `CREASTMT` | CBSTM03A, CBSTM03B | Statements, as text and HTML |
+| `TRANREPT` | CBTRN03C | Transaction report |
+| `PRTCATBL` | SORT | List of the category balances |
+| `READACCT`, `READCARD`, `READXREF`, `READCUST` | CBACT01C, CBACT02C, CBACT03C, CBCUS01C | Print the master files; READACCT also writes three extracts |
+| `CBTRN01C` | CBTRN01C | Checks the daily transactions against the master files |
+| `CBEXPORT`, `CBIMPORT` | the same | Export to and import from one file |
+| `WAITSTEP` | COBSWAIT | Waits; `--parm WAITSTEP=` hundredths of a second |
+| `ACCTFILE`, `CARDFILE`, `CUSTFILE`, `XREFFILE`, `TRANFILE`, `DISCGRP`, `TCATBALF`, `TRANCATG`, `TRANTYPE`, `DUSRSECJ` | IDCAMS | Load one file with the sample data again |
+
+Closing files in CICS, defining alternate indexes and GDG bases have no equivalent.
+
+## Code
+
+| Package (`com.aws.carddemo`) | Content |
+|---|---|
+| `cobol` | PICTURE types, arithmetic, NUMVAL, edited pictures, EBCDIC order, packed and binary data |
+| `record`, `copybook` | Fixed-length records and the layouts of `app/cpy` |
+| `bms`, `cics` | Reads the maps in `app/bms`; SEND, RECEIVE, XCTL, RETURN and the file commands |
+| `online`, `batch` | The programs, one class each, named after the program |
+| `vsam`, `db` | Indexed files in memory and in PostgreSQL; the schema is in `src/main/resources/db/schema.sql` |
+| `web` | Spring MVC controllers and Thymeleaf pages |
+
+[docs/paragraphs.md](docs/paragraphs.md) names the Java method for every COBOL paragraph.
+
+Amounts are never `double`. Every calculation goes through the PICTURE of the item that receives it, so that decimals are cut off and high-order digits are lost where the original does it (compiler option TRUNC(STD)).
+
+A table keeps the record as bytes in the column `record`, and its key in EBCDIC order in `vsam_key`. The other columns are computed from the record and are for queries only.
+
+### Tests
+
+```
+./gradlew test
+CARDDEMO_DB_URL=jdbc:postgresql://localhost:5432/carddemo_test ./gradlew dbTest
+```
+
+`dbTest` empties the database it gets. Do not point it at one you want to keep.
+
+## Behavior that looks like a bug
+
+All of this comes from the original programs and is kept on purpose.
+
+**Files**
+- No file is recoverable (`RECOVERY(NONE)`): what a transaction or job wrote before it failed stays written.
+
+**Accounts and cards**
+- COACTUPC writes the account group into the ZIP code position and leaves the group empty. INTCALC finds its rates in the ZIP code position of the sample data.
+- COACTUPC shows amounts with nine integer digits and reads them back from the screen, so saving an account cuts a ten-digit amount even when nobody touched it. Empty fields are saved as X'00'.
+- An empty group or middle name in COACTUPC always counts as a change. After "Record changed by some one else" nothing can be saved until F12.
+- When the customer cannot be locked, COACTUPC says "Changes committed to database" although nothing was saved. When only the customer cannot be rewritten, the account stays changed.
+- COACTVWC and COACTUPC go on to read the customer when the account does not exist.
+- COCRDUPC sets the CVV to 000. COCRDUPC and COCRDSLC look for the card number only, so COCRDUPC can assign a card to another account.
+- COCRDLIC says "NO PREVIOUS PAGES TO DISPLAY" when F7 did go back to the first page, and offers a next page that the filter leaves empty.
+
+**Payments and transactions**
+- COBIL00C and COTRN02C take the highest transaction ID plus one. The end of the new payment record (FILLER) is copied from the last transaction.
+- COBIL00C reduces the balance even when the card is not found or the transaction cannot be written. Of a balance of 1,000,000,000.00 or more it pays only the last nine integer digits.
+- COBIL00C fills a short account number with zeros on the right.
+- An account with several cards is an error for COACTVWC, COACTUPC and COTRN02C. COBIL00C pays with the lowest card number.
+
+**Lists, users, menus**
+- COTRN00C and COUSR00C abend with AEIP when the file is empty or the search key is behind the last record; so does COCRDLIC when there are no cards. After F7 they always offer a next page.
+- A failed delete in COUSR03C says "Unable to Update User...". COUSR02C sends the stored password to the screen; the page hides it, but the value is in the page source.
+- After the options 5 and 6 of the administrator menu, which are not installed, the next key only shows the menu again.
+
+**Batch**
+- INTCALC does not add interest to the last account and does not reset its cycle amounts.
+- POSTTRAN changes the balances before it writes the transaction, so a duplicate transaction ID abends with the balances already changed. Its limit check has nine integer digits.
+- TRANREPT adds the last transaction twice to the last page total and the grand total, and does not print the total of the last account. A transaction outside the dates of CBTRN03C ends the report without totals.
+- PRTCATBL prints negative balances without a sign.
+- CREASTMT cuts names at the first space and balances to nine digits, and cuts the end of the processing time.
+- READACCT shows the debit of the record before when an account has a debit that is not zero.
+- CBTRN01C checks the last transaction twice.
+
+## Differences from the original
+
+- CBSTM03A has no limit on the number of cards and of transactions per card. The original has room for 51 cards with 10 transactions each. It also does not list the DD names of the job step.
+- CBIMPORT writes the cards to CARDOUT, which the JCL does not define.
+- Only the latest generation of each GDG is kept, also of the backup that TRANBKP writes (see [Daily run](#daily-run)).
+- COMBTRAN runs TRANBKP first when there is no backup.
+- A terminal sends the fields the user changed. A browser sends all of them, so the web application passes on only those with a new value. Typing the same value again does not count as input.
+- Characters that code page 037 does not have become `?`.
+- An online update waits up to 10 seconds for a record in use, for example while a batch job runs, and then reports a file error.
+
+## Not checked on z/OS
+
+These points follow IBM documentation, or are assumptions where it is not clear:
+
+- POSTTRAN on a transaction master with records: file status 37.
+- The transaction loaded by TRANFILE has X'00' in its amount. The screens show it as zero. CBEXPORT abends with S0C7 on it; run TRANBKP first, or export after the daily run.
+- COBIL00C abends with ASRA when it cannot read the last transaction.
+- COCRDUPC accepts letters as a month when their low-order bits form a number from 1 to 12.
+- COUSR02C and COUSR03C accept F5 for a user ID that was typed on the screen itself, using the values displayed.
+- The return codes 8 and 12 of COMBTRAN for duplicate transactions.

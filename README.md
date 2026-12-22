@@ -12,6 +12,7 @@ CardDemo is a comprehensive mainframe application that simulates a credit card m
 - [Optional Features](#optional-features)
 - [Installation](#installation)
 - [Running Batch Jobs](#running-batch-jobs)
+- [Java Version](#java-version)
 - [Application Details](#application-details)
   - [User Functions](#user-functions)
   - [Admin Functions](#admin-functions)
@@ -231,6 +232,17 @@ Execute the following JCLs in sequence to run the full batch process:
 | OPENFIL  | Makes files available to CICS                       |                 |
 | WAITSTEP | Defines a step to wait job for given time           |                 |
 | CBPAUP0J | Purge expired authorizations                        | IMS-DB2-MQ: Pending Authorizations |
+
+## Java Version
+
+The [`java`](./java) folder holds a Java web application that reproduces the base application: the 17 online programs and the batch programs, without the optional features. It stores its data in PostgreSQL and starts with Docker:
+
+```shell
+cd java
+docker compose up --build
+```
+
+Then open http://localhost:8080. See the [Java version README](./java/README.md) for how to run the batch jobs, how the programs map to the Java code, and the known defects it keeps from the original.
 
 ## Application Details
 
