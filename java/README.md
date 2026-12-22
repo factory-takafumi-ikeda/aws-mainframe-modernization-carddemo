@@ -195,7 +195,8 @@ All of this comes from the original programs and is kept on purpose.
 ## Differences from the original
 
 - CBSTM03A has no limit on the number of cards and of transactions per card. The original has room for 51 cards with 10 transactions each. It also does not list the DD names of the job step.
-- CBIMPORT writes the cards to CARDOUT, which the JCL does not define.
+- CBIMPORT writes the cards to CARDOUT. The JCL does not define it, so with that JCL the original may abend when it opens the file.
+- READACCT writes a debit of 0.00 for the accounts before the first one without a debit. The original gives the field no value there, so its content is not defined.
 - A terminal sends the fields the user changed. A browser sends all of them, so the web application passes on only those with a new value. Typing the same value again does not count as input.
 - Characters that code page 037 does not have become `?`.
 - An online update waits up to 10 seconds for a record in use, for example while a batch job runs, and then reports a file error.
@@ -205,6 +206,7 @@ All of this comes from the original programs and is kept on purpose.
 These points follow IBM documentation, or are assumptions where it is not clear:
 
 - POSTTRAN on a transaction master with records: file status 37.
+- A VSAM file that never held a record, such as a transaction master that was defined again and got no transactions and no interest, is an empty file here. On z/OS it probably cannot be opened for input (file status 35): CBEXPORT and CBTRN01C would abend, and the first copy of TRANBKP and TRANREPT would end with return code 12. TRANBKP would then delete the transaction master and skip the step that defines it again (`COND=(4,LT)`). No amounts change.
 - The transaction loaded by TRANFILE has X'00' in its amount. The screens show it as zero. CBEXPORT abends with S0C7 on it; run TRANBKP first, or export after the daily run.
 - COBIL00C abends with ASRA when it cannot read the last transaction.
 - COCRDUPC accepts letters as a month or a year when their low-order bits form a number from 1 to 12, or from 1950 to 2099.
