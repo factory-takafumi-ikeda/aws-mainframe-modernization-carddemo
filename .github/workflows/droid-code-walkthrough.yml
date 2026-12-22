@@ -1,0 +1,48 @@
+# factory-automation: e2a79cc5-3d55-4512-8be5-516579d5907b
+name: Code Walkthrough
+"on":
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+permissions:
+  contents: read
+concurrency:
+  group: droid-code-walkthrough-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  code-walkthrough:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Factory Droid
+        run: |
+          curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://app.factory.ai/cli | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Write walkthroughs in Japanese
+        run: |
+          mkdir -p "$HOME/.factory"
+          cat > "$HOME/.factory/AGENTS.md" <<'INSTRUCTIONS'
+          # Walkthrough language
+
+          Write every pull request walkthrough in Japanese (日本語, です・ます調), whatever language the code, commits, or previous walkthrough use.
+
+          - Japanese: the overview and its bold labels, section names and summaries, product and internal changes (title, before, after, summary), architecture descriptions, edge labels, and how it fits together.
+          - Unchanged: JSON keys, enum values, ids, file paths, code identifiers, commands, and architecture labels that must be exact code names.
+          - Write overview labels as `**ラベル:**` with a half-width colon.
+          - If the previous walkthrough is not in Japanese, rewrite all of its text in Japanese instead of keeping it.
+          INSTRUCTIONS
+      - name: Generate code walkthrough
+        timeout-minutes: 15
+        env:
+          FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          droid pull-request walkthrough -m code-walkthrough --url "$PR_URL"
