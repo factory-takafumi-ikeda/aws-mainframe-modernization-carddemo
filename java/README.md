@@ -149,6 +149,8 @@ CARDDEMO_DB_URL=jdbc:postgresql://localhost:5432/carddemo_test ./gradlew dbTest
 
 GitHub Actions runs both with PostgreSQL 16 for pull requests and for pushes to `main` that change the application or the files it takes from `app` ([java-tests.yml](../.github/workflows/java-tests.yml)). The summary of a run shows the number of tests. A run without tests, or with skipped ones, fails.
 
+The check `Java tests` reports the result of every pull request, and passes without running the tests when nothing that affects the application changed. To require the tests for merging, require this check and not `test and dbTest`, which GitHub counts as passed when it is skipped.
+
 ### Comparison with the original
 
 The [verification report](docs/verification/verification-report.md) (in Japanese) describes how the original COBOL programs, run with GnuCOBOL and stand-ins for CICS and other IBM parts, were compared with this version, and what was not checked. [boundary-values.zip](docs/verification/boundary-values.zip) holds the boundary value cases as CSV files.

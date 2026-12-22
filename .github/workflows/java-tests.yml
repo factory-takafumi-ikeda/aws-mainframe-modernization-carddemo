@@ -2,19 +2,8 @@ name: Java tests
 
 on:
   pull_request:
-    paths: &paths
-      - .github/workflows/java-tests.yml
-      - java/**
-      - "!java/README.md"
-      - "!java/docs/**"
-      # The build copies these into the application, and the tests read them.
-      - app/bms/**
-      - app/data/ASCII/**
-      - app/data/EBCDIC/AWS.M2.CARDDEMO.DALYTRAN.PS.INIT
-      - app/jcl/DUSRSECJ.jcl
   push:
     branches: [main]
-    paths: *paths
 
 permissions:
   contents: read
@@ -24,8 +13,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  changes:
+    name: Look for changes to the Java application
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      java: ${{ steps.diff.outputs.java }}
+    steps:
+      # For a pull request this is its merge with the base branch; the first parent is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Compare with the base
+        id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "::error::HEAD is not a merge commit"; exit 1; }
+            base='HEAD^1'
+          elif git fetch --quiet --no-tags --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
+          else
+            echo "The commit before the push is unknown, so the tests run."
+            echo "java=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The build copies the files under app into the application, and the tests read them.
+          # --no-renames shows a file that moves away as deleted.
+          paths=(
+            .github/workflows/java-tests.yml
+            java ':(exclude)java/README.md' ':(exclude)java/docs'
+            app/bms
+            app/data/ASCII
+            app/data/EBCDIC/AWS.M2.CARDDEMO.DALYTRAN.PS.INIT
+            app/jcl/DUSRSECJ.jcl
+          )
+          status=0
+          git diff --quiet --no-renames "$base" HEAD -- "${paths[@]}" || status=$?
+          case $status in
+            0) java=false ;;
+            1) java=true ;;
+            *) echo "::error::git diff failed with status $status"; exit 1 ;;
+          esac
+          echo "Changes to the Java application: $java"
+          echo "java=$java" >> "$GITHUB_OUTPUT"
+
+  tests:
     name: test and dbTest
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -112,3 +154,30 @@ jobs:
             java/build/test-results
           if-no-files-found: ignore
           retention-days: 14
+
+  # The check to require for merging. It always reports: GitHub counts a skipped job as passed,
+  # so requiring the job above would let a pull request through when the comparison fails.
+  result:
+    name: Java tests
+    needs: [changes, tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report the result
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          JAVA: ${{ needs.changes.outputs.java }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          case "$CHANGES/$JAVA/$TESTS" in
+            success/true/success)
+              echo "The Java tests passed." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            success/false/skipped)
+              echo "The Java tests were not needed: nothing that affects the Java application changed." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "::error::Comparison: $CHANGES, Java changed: ${JAVA:-unknown}, tests: $TESTS"
+              echo "The Java tests did not pass (comparison: $CHANGES, tests: $TESTS)." >> "$GITHUB_STEP_SUMMARY"
+              exit 1 ;;
+          esac
