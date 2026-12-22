@@ -72,4 +72,17 @@ public final class Zoned {
         }
         return sb.toString();
     }
+
+    /**
+     * The value IBM code computes from an unsigned item that may hold non-digits (NUMCLS and
+     * zone bits are ignored): the low-order half of each byte. A space or X'00' counts as 0.
+     */
+    public static BigDecimal lowOrderDigits(String text) {
+        BigDecimal value = BigDecimal.ZERO;
+        for (char c : text.toCharArray()) {
+            int low = Ebcdic.byteOf(c) & 0x0F;
+            value = value.movePointRight(1).add(BigDecimal.valueOf(low > 9 ? 0 : low));
+        }
+        return value;
+    }
 }

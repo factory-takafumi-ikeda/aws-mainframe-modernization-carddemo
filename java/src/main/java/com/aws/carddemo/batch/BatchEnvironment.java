@@ -64,7 +64,7 @@ public final class BatchEnvironment {
 
     /** OPEN OUTPUT of a VSAM KSDS: starts empty (DEFINE CLUSTER ... REUSE). */
     public IndexedFile openOutput(DataSet ds) {
-        IndexedFile f = newIndexed(ds);
+        IndexedFile f = ds.newIndexedFile();
         indexed.put(ds, f);
         sequential.remove(ds);
         written.add(ds);
@@ -73,7 +73,7 @@ public final class BatchEnvironment {
 
     /** Replaces the content of a KSDS (IDCAMS REPRO into an emptied cluster). */
     public void replace(DataSet ds, List<String> records) {
-        IndexedFile f = newIndexed(ds);
+        IndexedFile f = ds.newIndexedFile();
         f.load(records);
         indexed.put(ds, f);
         sequential.remove(ds);
@@ -90,7 +90,7 @@ public final class BatchEnvironment {
         if (f != null) {
             return new ArrayList<>(f.records().values());
         }
-        return readFile(ds.fileName(), ds.recordLength());
+        return readFile(ds);
     }
 
     /** OPEN OUTPUT of a sequential data set; records added to the returned list are written in order. */
@@ -116,7 +116,7 @@ public final class BatchEnvironment {
             return List.of();
         }
         try {
-            return Files.readAllLines(p, StandardCharsets.ISO_8859_1).stream().map(BatchEnvironment::stripCr).toList();
+            return Files.readAllLines(p, StandardCharsets.ISO_8859_1).stream().map(RecordFiles::stripCr).toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -134,10 +134,10 @@ public final class BatchEnvironment {
                 List<String> records = indexed.containsKey(ds)
                         ? new ArrayList<>(indexed.get(ds).records().values())
                         : sequential.getOrDefault(ds, List.of());
-                writeFile(outDir.resolve(ds.fileName()), records);
+                RecordFiles.write(outDir.resolve(ds.fileName()), records);
             }
             for (Map.Entry<String, List<String>> e : extraFiles.entrySet()) {
-                writeFile(outDir.resolve(e.getKey()), e.getValue());
+                RecordFiles.write(outDir.resolve(e.getKey()), e.getValue());
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -147,47 +147,15 @@ public final class BatchEnvironment {
     private IndexedFile indexed(DataSet ds) {
         IndexedFile f = indexed.get(ds);
         if (f == null) {
-            f = newIndexed(ds);
+            f = ds.newIndexedFile();
             List<String> seq = sequential.remove(ds);
-            f.load(seq != null ? seq : readFile(ds.fileName(), ds.recordLength()));
+            f.load(seq != null ? seq : readFile(ds));
             indexed.put(ds, f);
         }
         return f;
     }
 
-    private static IndexedFile newIndexed(DataSet ds) {
-        return new IndexedFile(ds.name(), ds.recordLength(), ds.keyOffset(), ds.keyLength(), ds.altOffset(), ds.altLength());
-    }
-
-    private List<String> readFile(String fileName, int recordLength) {
-        Path p = inDir.resolve(fileName);
-        if (!Files.exists(p)) {
-            throw new UncheckedIOException(new IOException("Input data set not found: " + p));
-        }
-        try {
-            List<String> out = new ArrayList<>();
-            for (String line : Files.readAllLines(p, StandardCharsets.ISO_8859_1)) {
-                String r = stripCr(line);
-                if (r.length() > recordLength) {
-                    throw new IOException(p + ": record longer than " + recordLength + ": " + r.length());
-                }
-                out.add(r + " ".repeat(recordLength - r.length()));
-            }
-            return out;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static String stripCr(String line) {
-        return line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
-    }
-
-    private static void writeFile(Path p, List<String> records) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        for (String r : records) {
-            sb.append(r).append('\n');
-        }
-        Files.writeString(p, sb, StandardCharsets.ISO_8859_1);
+    private List<String> readFile(DataSet ds) {
+        return RecordFiles.read(inDir.resolve(ds.fileName()), ds.recordLength());
     }
 }

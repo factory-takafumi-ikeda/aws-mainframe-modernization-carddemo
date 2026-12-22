@@ -1,5 +1,7 @@
 package com.aws.carddemo.batch;
 
+import com.aws.carddemo.vsam.IndexedFile;
+
 /**
  * The data sets used by the batch jobs, with the file name used in {@code --in}/{@code --out}
  * directories. File names of the master files match {@code app/data/ASCII}.
@@ -7,7 +9,7 @@ package com.aws.carddemo.batch;
  */
 public enum DataSet {
     ACCTDATA("acctdata.txt", 300, 0, 11),
-    CARDDATA("carddata.txt", 150, 0, 16),
+    CARDDATA("carddata.txt", 150, 0, 16, 16, 11),
     CARDXREF("cardxref.txt", 50, 0, 16, 25, 11),
     CUSTDATA("custdata.txt", 500, 0, 9),
     DISCGRP("discgrp.txt", 50, 0, 16),
@@ -16,6 +18,8 @@ public enum DataSet {
     TRANTYPE("trantype.txt", 60, 0, 2),
     /** AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS, the posted transaction master. */
     TRANSACT("transact.txt", 350, 0, 16),
+    /** AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS, the sign-on users. */
+    USRSEC("usrsec.txt", 80, 0, 8),
     /** AWS.M2.CARDDEMO.DALYTRAN.PS, POSTTRAN input. */
     DALYTRAN("dailytran.txt", 350),
     /** AWS.M2.CARDDEMO.DALYREJS(+1), POSTTRAN rejects: 350-byte transaction + 80-byte validation trailer. */
@@ -73,5 +77,10 @@ public enum DataSet {
 
     public int altLength() {
         return altLength;
+    }
+
+    /** An empty KSDS with this record length, key and alternate index. */
+    public IndexedFile newIndexedFile() {
+        return new IndexedFile(name(), recordLength, keyOffset, keyLength, altOffset, altLength);
     }
 }

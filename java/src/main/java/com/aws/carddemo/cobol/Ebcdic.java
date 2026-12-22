@@ -29,6 +29,11 @@ public final class Ebcdic {
     private Ebcdic() {
     }
 
+    /** The code page 037 byte of a character; '?' (X'6F') for a character outside the code page. */
+    public static int byteOf(char c) {
+        return WEIGHT[c] < 0x100 ? WEIGHT[c] : 0x6F;
+    }
+
     /** COBOL alphanumeric comparison: the shorter operand is padded with spaces. */
     public static int compare(String a, String b) {
         int n = Math.max(a.length(), b.length());

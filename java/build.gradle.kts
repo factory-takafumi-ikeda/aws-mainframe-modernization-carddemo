@@ -38,8 +38,36 @@ application {
     mainClass = "com.aws.carddemo.batch.BatchCli"
 }
 
+// `installDist` also produces bin/carddemo-online, the file-to-file runner of the online programs.
+val onlineStartScripts = tasks.register<CreateStartScripts>("onlineStartScripts") {
+    applicationName = "carddemo-online"
+    mainClass = "com.aws.carddemo.online.OnlineCli"
+    outputDir = layout.buildDirectory.dir("onlineScripts").get().asFile
+    classpath = tasks.startScripts.get().classpath
+}
+
+distributions.main {
+    contents {
+        from(onlineStartScripts) {
+            into("bin")
+        }
+    }
+}
+
 springBoot {
     mainClass = "com.aws.carddemo.CardDemoApplication"
+}
+
+tasks.processResources {
+    // The screens are read from the original BMS sources.
+    from("../app/bms") {
+        include("*.bms")
+        into("bms")
+    }
+    // Its instream data holds the initial sign-on users.
+    from("../app/jcl/DUSRSECJ.jcl") {
+        into("jcl")
+    }
 }
 
 tasks.withType<JavaCompile> {
