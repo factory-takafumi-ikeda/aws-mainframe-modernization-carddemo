@@ -5,7 +5,8 @@ import com.aws.carddemo.vsam.IndexedFile;
 /**
  * The data sets used by the batch jobs, with the file name used in {@code --in}/{@code --out}
  * directories. File names of the master files match {@code app/data/ASCII}.
- * Every file is line sequential: one fixed-length record per line, LF terminated.
+ * Text files are line sequential: one fixed-length record per line, LF terminated. Files with
+ * COMP or COMP-3 items ({@link #binary()}) hold the records back to back without line ends.
  */
 public enum DataSet {
     ACCTDATA("acctdata.txt", 300, 0, 11),
@@ -25,7 +26,36 @@ public enum DataSet {
     /** AWS.M2.CARDDEMO.DALYREJS(+1), POSTTRAN rejects: 350-byte transaction + 80-byte validation trailer. */
     DALYREJS("dalyrejs.txt", 430),
     /** AWS.M2.CARDDEMO.SYSTRAN(+1), interest transactions written by INTCALC. */
-    SYSTRAN("systran.txt", 350);
+    SYSTRAN("systran.txt", 350),
+    /** AWS.M2.CARDDEMO.TRANSACT.BKUP(+1), unloaded by TRANBKP and TRANREPT. */
+    TRANSACT_BKUP("transact.bkup.txt", 350),
+    /** AWS.M2.CARDDEMO.TRANSACT.COMBINED(+1), written by the sort of COMBTRAN. */
+    TRANSACT_COMBINED("transact.combined.txt", 350),
+    /** AWS.M2.CARDDEMO.TRANSACT.DALY(+1), the transactions selected for the report, by card. */
+    TRANSACT_DALY("transact.daly.txt", 350),
+    /** AWS.M2.CARDDEMO.DATEPARM: start date, a space, end date. */
+    DATEPARM("dateparm.txt", 80),
+    /** AWS.M2.CARDDEMO.TRANREPT(+1), the daily transaction report. */
+    TRANREPT("tranrept.txt", 133),
+    TCATBALF_BKUP("tcatbalf.bkup.txt", 50),
+    /** AWS.M2.CARDDEMO.TCATBALF.REPT. */
+    TCATBALF_REPT("tcatbalf.rept.txt", 40),
+    /** AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS, the transactions with the card number first (COSTM01). */
+    TRXFL("trxfl.txt", 350, 0, 32),
+    STATEMNT_PS("statemnt.ps.txt", 80),
+    STATEMNT_HTML("statemnt.html", 100),
+    /** AWS.M2.CARDDEMO.ACCTDATA.PSCOMP, .ARRYPS and .VBPS, written by READACCT. */
+    ACCTDATA_PSCOMP("acctdata.pscomp.dat", 107, true),
+    ACCTDATA_ARRYPS("acctdata.arryps.dat", 110, true),
+    ACCTDATA_VBPS("acctdata.vbps.txt", 80),
+    /** AWS.M2.CARDDEMO.EXPORT.DATA. */
+    EXPORT_DATA("export.dat", 500, true),
+    CUSTDATA_IMPORT("custdata.import.txt", 500),
+    ACCTDATA_IMPORT("acctdata.import.txt", 300),
+    CARDXREF_IMPORT("cardxref.import.txt", 50),
+    TRANSACT_IMPORT("transact.import.txt", 350),
+    CARDDATA_IMPORT("carddata.import.txt", 150),
+    IMPORT_ERRORS("import.errors.txt", 132);
 
     private final String fileName;
     private final int recordLength;
@@ -33,9 +63,14 @@ public enum DataSet {
     private final int keyLength;
     private final int altOffset;
     private final int altLength;
+    private final boolean binary;
 
     DataSet(String fileName, int recordLength) {
-        this(fileName, recordLength, -1, 0, -1, 0);
+        this(fileName, recordLength, false);
+    }
+
+    DataSet(String fileName, int recordLength, boolean binary) {
+        this(fileName, recordLength, -1, 0, -1, 0, binary);
     }
 
     DataSet(String fileName, int recordLength, int keyOffset, int keyLength) {
@@ -43,6 +78,11 @@ public enum DataSet {
     }
 
     DataSet(String fileName, int recordLength, int keyOffset, int keyLength, int altOffset, int altLength) {
+        this(fileName, recordLength, keyOffset, keyLength, altOffset, altLength, false);
+    }
+
+    DataSet(String fileName, int recordLength, int keyOffset, int keyLength, int altOffset, int altLength, boolean binary) {
+        this.binary = binary;
         this.fileName = fileName;
         this.recordLength = recordLength;
         this.keyOffset = keyOffset;
@@ -57,6 +97,10 @@ public enum DataSet {
 
     public int recordLength() {
         return recordLength;
+    }
+
+    public boolean binary() {
+        return binary;
     }
 
     public boolean indexed() {

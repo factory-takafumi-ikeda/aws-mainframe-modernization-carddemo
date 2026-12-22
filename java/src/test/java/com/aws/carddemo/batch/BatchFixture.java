@@ -1,6 +1,7 @@
 package com.aws.carddemo.batch;
 
 import com.aws.carddemo.cobol.CobolClock;
+import com.aws.carddemo.cobol.Text;
 import com.aws.carddemo.copybook.Cvact01y;
 import com.aws.carddemo.copybook.Cvact03y;
 import com.aws.carddemo.copybook.Cvtra01y;
@@ -85,6 +86,11 @@ final class BatchFixture {
         r.text(Cvtra06y.DALYTRAN_CARD_NUM, card);
         r.text(Cvtra06y.DALYTRAN_ORIG_TS, origTs);
         return r.raw();
+    }
+
+    static String transaction(String id, String amount, String card, String procDate) {
+        String ts = procDate + "-00.00.00.000000";
+        return Text.move(dalytran(id, "01", 1, amount, card, ts).substring(0, 304) + ts, 350);
     }
 
     static String tcatbal(long acct, String type, int cat, String bal) {

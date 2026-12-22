@@ -2,11 +2,7 @@ package com.aws.carddemo.batch;
 
 import com.aws.carddemo.cobol.CobolClock;
 import com.aws.carddemo.vsam.IndexedFile;
-import java.io.IOException;
 import java.io.PrintStream;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -19,27 +15,28 @@ import java.util.Set;
  * What a batch program sees of the outside world: its data sets (the DD statements of the JCL
  * step), the clock behind FUNCTION CURRENT-DATE, and SYSOUT for DISPLAY.
  *
- * <p>Data sets are read from {@code inDir} the first time a program opens them and kept in
- * memory, so several jobs run with the same environment see each other's updates, like jobs
- * sharing VSAM files. {@link #flush()} writes every data set a program opened for output or
- * I-O to {@code outDir}.
+ * <p>Data sets are read from the {@link RecordStore} the first time a program opens them and
+ * kept in memory, so several jobs run with the same environment see each other's updates, like
+ * jobs sharing VSAM files. {@link #flush()} writes every data set a program opened for output
+ * or I-O back to the store.
  */
 public final class BatchEnvironment {
 
-    private final Path inDir;
-    private final Path outDir;
+    private final RecordStore store;
     private final CobolClock clock;
     private final PrintStream sysout;
     private final Map<DataSet, IndexedFile> indexed = new EnumMap<>(DataSet.class);
     private final Map<DataSet, List<String>> sequential = new EnumMap<>(DataSet.class);
     private final Set<DataSet> written = new LinkedHashSet<>();
-    private final Map<String, List<String>> extraFiles = new java.util.LinkedHashMap<>();
 
-    public BatchEnvironment(Path inDir, Path outDir, CobolClock clock, PrintStream sysout) {
-        this.inDir = inDir;
-        this.outDir = outDir;
+    public BatchEnvironment(RecordStore store, CobolClock clock, PrintStream sysout) {
+        this.store = store;
         this.clock = clock;
         this.sysout = sysout;
+    }
+
+    public BatchEnvironment(Path inDir, Path outDir, CobolClock clock, PrintStream sysout) {
+        this(new RecordFiles(inDir, outDir), clock, sysout);
     }
 
     public CobolClock clock() {
@@ -48,7 +45,7 @@ public final class BatchEnvironment {
 
     /** DISPLAY to SYSOUT. */
     public void display(String line) {
-        sysout.println(line);
+        sysout.print(line + "\n");
     }
 
     /** OPEN INPUT of a VSAM KSDS. */
@@ -56,13 +53,13 @@ public final class BatchEnvironment {
         return indexed(ds);
     }
 
-    /** OPEN I-O of a VSAM KSDS: its final content is written to the output directory. */
+    /** OPEN I-O of a VSAM KSDS: its final content is written back to the store. */
     public IndexedFile openIo(DataSet ds) {
         written.add(ds);
         return indexed(ds);
     }
 
-    /** OPEN OUTPUT of a VSAM KSDS: starts empty (DEFINE CLUSTER ... REUSE). */
+    /** OPEN OUTPUT of a VSAM KSDS, or DEFINE CLUSTER: starts empty. */
     public IndexedFile openOutput(DataSet ds) {
         IndexedFile f = ds.newIndexedFile();
         indexed.put(ds, f);
@@ -71,26 +68,16 @@ public final class BatchEnvironment {
         return f;
     }
 
-    /** Replaces the content of a KSDS (IDCAMS REPRO into an emptied cluster). */
-    public void replace(DataSet ds, List<String> records) {
-        IndexedFile f = ds.newIndexedFile();
-        f.load(records);
-        indexed.put(ds, f);
-        sequential.remove(ds);
-        written.add(ds);
-    }
-
-    /** OPEN INPUT of a sequential data set: all of its records. */
+    /** All records of a data set: OPEN INPUT with sequential access, SORTIN, or REPRO INFILE. */
     public List<String> readSequential(DataSet ds) {
         List<String> cached = sequential.get(ds);
         if (cached != null) {
             return List.copyOf(cached);
         }
-        IndexedFile f = indexed.get(ds);
-        if (f != null) {
-            return new ArrayList<>(f.records().values());
+        if (ds.indexed()) {
+            return new ArrayList<>(indexed(ds).records().values());
         }
-        return readFile(ds);
+        return store.read(ds);
     }
 
     /** OPEN OUTPUT of a sequential data set; records added to the returned list are written in order. */
@@ -102,45 +89,16 @@ public final class BatchEnvironment {
         return out;
     }
 
-    /** A sequential output that is not one of the {@link DataSet}s (reports, statements). */
-    public List<String> openReportOutput(String fileName) {
-        List<String> out = new ArrayList<>();
-        extraFiles.put(fileName, out);
-        return out;
-    }
-
-    /** Lines of an input file that is not a {@link DataSet} (for example a date parameter card). */
-    public List<String> readOptionalLines(String fileName) {
-        Path p = inDir.resolve(fileName);
-        if (!Files.exists(p)) {
-            return List.of();
-        }
-        try {
-            return Files.readAllLines(p, StandardCharsets.ISO_8859_1).stream().map(RecordFiles::stripCr).toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     public boolean exists(DataSet ds) {
-        return indexed.containsKey(ds) || sequential.containsKey(ds) || Files.exists(inDir.resolve(ds.fileName()));
+        return indexed.containsKey(ds) || sequential.containsKey(ds) || store.exists(ds);
     }
 
-    /** Writes every data set opened for output or I-O, and every report, to the output directory. */
+    /** Writes every data set opened for output or I-O to the store. */
     public void flush() {
-        try {
-            Files.createDirectories(outDir);
-            for (DataSet ds : written) {
-                List<String> records = indexed.containsKey(ds)
-                        ? new ArrayList<>(indexed.get(ds).records().values())
-                        : sequential.getOrDefault(ds, List.of());
-                RecordFiles.write(outDir.resolve(ds.fileName()), records);
-            }
-            for (Map.Entry<String, List<String>> e : extraFiles.entrySet()) {
-                RecordFiles.write(outDir.resolve(e.getKey()), e.getValue());
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        for (DataSet ds : written) {
+            store.write(ds, indexed.containsKey(ds)
+                    ? new ArrayList<>(indexed.get(ds).records().values())
+                    : sequential.getOrDefault(ds, List.of()));
         }
     }
 
@@ -149,13 +107,9 @@ public final class BatchEnvironment {
         if (f == null) {
             f = ds.newIndexedFile();
             List<String> seq = sequential.remove(ds);
-            f.load(seq != null ? seq : readFile(ds));
+            f.load(seq != null ? seq : store.read(ds));
             indexed.put(ds, f);
         }
         return f;
-    }
-
-    private List<String> readFile(DataSet ds) {
-        return RecordFiles.read(inDir.resolve(ds.fileName()), ds.recordLength());
     }
 }
