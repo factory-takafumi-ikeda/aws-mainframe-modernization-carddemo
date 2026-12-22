@@ -17,6 +17,7 @@ import com.aws.carddemo.copybook.Cvcus01y;
 import com.aws.carddemo.record.Field;
 import com.aws.carddemo.record.Layout;
 import com.aws.carddemo.record.Rec;
+import com.aws.carddemo.record.Usage;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
@@ -99,7 +100,7 @@ public final class Coactupc extends AccountEdits {
         }
 
         private static Field part(Field f, String suffix, int offset, int length) {
-            return new Field(f.name() + suffix, f.offset() + offset, length, null);
+            return new Field(f.name() + suffix, f.offset() + offset, length, null, Usage.DISPLAY);
         }
 
         Field item(String screen) {
@@ -172,7 +173,7 @@ public final class Coactupc extends AccountEdits {
     }
 
     private void initializeDetails(Details d) {
-        prog.text(new Field("ACUP-DETAILS", d.start, d.end - d.start, null), "");
+        prog.text(new Field("ACUP-DETAILS", d.start, d.end - d.start, null, Usage.DISPLAY), "");
     }
 
     /** 0000-MAIN. */

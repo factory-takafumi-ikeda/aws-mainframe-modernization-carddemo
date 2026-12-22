@@ -1,6 +1,8 @@
 package com.aws.carddemo.record;
 
+import com.aws.carddemo.cobol.Binary;
 import com.aws.carddemo.cobol.CobolDecimal;
+import com.aws.carddemo.cobol.Packed;
 import com.aws.carddemo.cobol.Zoned;
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -85,7 +87,11 @@ public final class Rec {
     }
 
     public BigDecimal num(Field f) {
-        return Zoned.decode(text(f), f.pic());
+        return switch (f.usage()) {
+            case DISPLAY -> Zoned.decode(text(f), f.pic());
+            case COMP -> Binary.decode(text(f), f.pic());
+            case COMP_3 -> Packed.decode(text(f), f.pic());
+        };
     }
 
     public CobolDecimal dec(Field f) {
@@ -94,7 +100,12 @@ public final class Rec {
 
     /** Numeric MOVE (or the store step of ADD/COMPUTE) into a numeric field: truncation per {@link com.aws.carddemo.cobol.Pic#store}. */
     public void num(Field f, BigDecimal value) {
-        Zoned.encode(value, f.pic()).getChars(0, f.length(), data, f.offset());
+        String stored = switch (f.usage()) {
+            case DISPLAY -> Zoned.encode(value, f.pic());
+            case COMP -> Binary.encode(value, f.pic(), f.length());
+            case COMP_3 -> Packed.encode(value, f.pic());
+        };
+        stored.getChars(0, f.length(), data, f.offset());
     }
 
     public void num(Field f, CobolDecimal value) {
@@ -104,6 +115,15 @@ public final class Rec {
     /** Numeric MOVE of an integer literal or counter. */
     public void num(Field f, long value) {
         num(f, BigDecimal.valueOf(value));
+    }
+
+    /** MOVE of an item of another record to an item of the same category in this one. */
+    public void move(Rec from, Field sender, Field receiver) {
+        if (receiver.numeric()) {
+            num(receiver, from.num(sender));
+        } else {
+            text(receiver, from.text(sender));
+        }
     }
 
     public Rec copy() {

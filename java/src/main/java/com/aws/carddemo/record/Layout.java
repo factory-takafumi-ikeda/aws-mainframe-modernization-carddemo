@@ -54,7 +54,7 @@ public final class Layout {
 
         /** {@code PIC X(length)}. */
         public Field x(String cobolName, int length) {
-            Field f = new Field(cobolName, offset, length, null);
+            Field f = new Field(cobolName, offset, length, null, Usage.DISPLAY);
             fields.add(f);
             offset += length;
             return f;
@@ -62,10 +62,14 @@ public final class Layout {
 
         /** Numeric USAGE DISPLAY item, for example {@code num("ACCT-CURR-BAL", "S9(10)V99")}. */
         public Field num(String cobolName, String picture) {
+            return num(cobolName, picture, Usage.DISPLAY);
+        }
+
+        public Field num(String cobolName, String picture, Usage usage) {
             Pic pic = Pic.of(picture);
-            Field f = new Field(cobolName, offset, pic.digits(), pic);
+            Field f = new Field(cobolName, offset, usage.length(pic), pic, usage);
             fields.add(f);
-            offset += pic.digits();
+            offset += f.length();
             return f;
         }
 
