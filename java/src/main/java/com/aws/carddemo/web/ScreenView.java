@@ -16,8 +16,8 @@ import java.util.regex.Pattern;
 record ScreenView(String program, String message, List<Item> items, List<Key> keys) {
 
     /** {@code row} and {@code column} count from 0 and point at the first character. */
-    record Item(String name, String label, String value, int row, int column, int length, String style, boolean input,
-            boolean password, boolean numeric, boolean focus) {
+    record Item(String name, String label, String value, int row, int column, int length, int maxLength, String style,
+            boolean input, boolean password, boolean numeric, boolean selectOnFocus, boolean focus) {
     }
 
     record Key(String aid, String key, String label) {
@@ -44,19 +44,40 @@ record ScreenView(String program, String message, List<Item> items, List<Key> ke
                 keys(text.strip(), keys);
                 continue;
             }
+            boolean hiddenInitial = input && hasHiddenInitial(cell);
             Color color = cell == null ? f.color() : cell.color();
             String style = color.cssClass() + (attribute.bright() ? " bright" : "") + (input || f.underline() ? " underline" : "");
-            items.add(new Item(f.name(), input ? label(items, f) : null, input ? inputValue(cell, attribute) : text.stripTrailing(),
-                    f.row() - 1, f.column(), f.length(), style, input, attribute.dark(), attribute.numeric(),
+            items.add(new Item(f.name(), input ? label(items, f) : null, input ? cell.value() : text.stripTrailing(),
+                    f.row() - 1, f.column(), f.length(), hiddenInitial ? 2 * f.length() : f.length(), style, input, attribute.dark(),
+                    attribute.numeric(), hiddenInitial,
                     input && f.name().equals(screen.cursorField())));
         }
         Screen.Cell program = screen.cell("PGMNAME");
         return new ScreenView(program == null ? "" : program.value(), null, items, List.copyOf(keys.values()));
     }
 
-    /** The underscores in the password field of COSGN00 only mark where to type. */
-    private static String inputValue(Screen.Cell cell, FieldAttribute attribute) {
-        return attribute.dark() && cell.value().equals(cell.definition().initial()) ? "" : cell.value();
+    /**
+     * The password field of COSGN00 holds eight underscores that are sent when the user leaves it
+     * alone. The page has to keep them, because a user who erases the field gets another message.
+     */
+    private static boolean hasHiddenInitial(Screen.Cell cell) {
+        return cell.attribute().dark() && !cell.value().isEmpty() && cell.value().equals(cell.definition().initial());
+    }
+
+    /**
+     * What the user typed into {@code cell}. A terminal types over a hidden initial value, a browser
+     * inserts next to it unless the script of the page has selected it, so it is taken out again.
+     */
+    static String entered(Screen.Cell cell, String value) {
+        if (hasHiddenInitial(cell)) {
+            String initial = cell.value();
+            for (int i = initial.length(); i >= 0 && value.length() > initial.length(); i--) {
+                if (value.startsWith(initial.substring(0, i)) && value.substring(i).endsWith(initial.substring(i))) {
+                    return value.substring(i, value.length() - initial.length() + i);
+                }
+            }
+        }
+        return value;
     }
 
     private static void keys(String legend, Map<String, Key> keys) {

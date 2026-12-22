@@ -73,7 +73,7 @@ class TerminalController {
         form.forEach((name, value) -> {
             Screen.Cell cell = screen.cell(name);
             if (cell != null && !cell.attribute().isProtected() && !cell.value().equals(value.stripTrailing())) {
-                typed.put(name, inCodePage(value));
+                typed.put(name, inCodePage(ScreenView.entered(cell, value)));
             }
         });
         return typed;

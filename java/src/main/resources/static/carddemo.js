@@ -1,5 +1,24 @@
 'use strict';
 
+// Typing replaces a hidden initial value, as on the terminal. The mouse button moves the cursor after the focus event.
+for (const input of document.querySelectorAll('input[data-select]')) {
+  let focused = false;
+  input.addEventListener('focus', () => {
+    focused = true;
+    input.select();
+  });
+  input.addEventListener('mouseup', (event) => {
+    if (focused) {
+      event.preventDefault();
+      input.select();
+    }
+    focused = false;
+  });
+  input.addEventListener('keydown', () => {
+    focused = false;
+  });
+}
+
 // Function keys work as on the terminal: F1 to F12, and Shift for F13 to F24.
 const form = document.getElementById('screen-form');
 if (form) {

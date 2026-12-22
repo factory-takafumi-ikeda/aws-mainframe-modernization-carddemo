@@ -24,6 +24,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -130,8 +132,7 @@ class WebTest {
     void signOnChecksTheUserAndOpensTheMenuOfTheUserType() throws Exception {
         Browser b = new Browser();
         assertThat(b.press("ENTER").shown("ERRMSG")).isEqualTo("Please enter User ID ...");
-        assertThat(b.press("ENTER", "USERID", "USER0001").shown("ERRMSG")).isEqualTo("Please enter Password ...");
-        assertThat(b.press("ENTER", "PASSWD", "wrong").shown("ERRMSG")).isEqualTo("Wrong Password. Try again ...");
+        assertThat(b.press("ENTER", "USERID", "USER0001", "PASSWD", "wrong").shown("ERRMSG")).isEqualTo("Wrong Password. Try again ...");
         assertThat(b.signOn("user0001").shown("PGMNAME")).isEqualTo("COMEN01C");
         assertThat(new Browser().signOn("ADMIN001").shown("PGMNAME")).isEqualTo("COADM01C");
         b.press("PF3");
@@ -139,6 +140,22 @@ class WebTest {
         b.press("PF3");
         assertThat(b.html).contains("Thank you for using CardDemo application");
         assertThat(b.press("ENTER").shown("PGMNAME")).isEqualTo("COSGN00C");
+    }
+
+    @Test
+    void anUntouchedPasswordFieldSendsItsInitialValueAndAnErasedOneNothing() throws Exception {
+        Browser b = new Browser();
+        assertThat(b.form()).containsEntry("PASSWD", "________");
+        assertThat(b.press("ENTER", "USERID", "USER0001").shown("ERRMSG")).isEqualTo("Wrong Password. Try again ...");
+        assertThat(b.press("ENTER", "PASSWD", "").shown("ERRMSG")).isEqualTo("Please enter Password ...");
+        assertThat(b.press("ENTER").shown("ERRMSG")).isEqualTo("Wrong Password. Try again ...");
+        assertThat(b.press("ENTER", "USERID", "").shown("ERRMSG")).isEqualTo("Please enter User ID ...");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PASSWORD", "password", "________PASSWORD", "PASSWORD________", "___PASSWORD_____", "PASSWORD9"})
+    void aPasswordTypedOverOrNextToTheInitialValueIsAccepted(String sent) throws Exception {
+        assertThat(new Browser().press("ENTER", "USERID", "USER0001", "PASSWD", sent).shown("PGMNAME")).isEqualTo("COMEN01C");
     }
 
     @Test

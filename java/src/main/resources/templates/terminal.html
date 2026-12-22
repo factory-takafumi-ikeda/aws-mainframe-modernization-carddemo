@@ -19,8 +19,8 @@
                 th:attr="role=${i.name() == 'ERRMSG' ? 'alert' : null}"
                 th:style="|top:calc(${i.row()} * var(--row));left:${i.column()}ch|" th:text="${i.value()}"></span>
           <input th:if="${i.input()}" th:class="${i.style()}" th:type="${i.password() ? 'password' : 'text'}" th:name="${i.name()}"
-                 th:value="${i.value()}" th:maxlength="${i.length()}" th:aria-label="${i.label()}" th:autofocus="${i.focus()}"
-                 th:attr="inputmode=${i.numeric() ? 'decimal' : null}" autocomplete="off" spellcheck="false"
+                 th:value="${i.value()}" th:maxlength="${i.maxLength()}" th:aria-label="${i.label()}" th:autofocus="${i.focus()}"
+                 th:attr="inputmode=${i.numeric() ? 'decimal' : null},data-select=${i.selectOnFocus() ? 'true' : null}" autocomplete="off" spellcheck="false"
                  th:style="|top:calc(${i.row()} * var(--row));left:${i.column()}ch;width:${i.length()}ch|">
         </th:block>
       </div>
