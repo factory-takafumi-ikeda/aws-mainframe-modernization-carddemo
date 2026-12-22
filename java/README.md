@@ -144,33 +144,40 @@ All of this comes from the original programs and is kept on purpose.
 - No file is recoverable (`RECOVERY(NONE)`): what a transaction or job wrote before it failed stays written.
 
 **Accounts and cards**
-- COACTUPC writes the account group into the ZIP code position and leaves the group empty. INTCALC finds its rates in the ZIP code position of the sample data.
+- COACTUPC writes the account group into the ZIP code position and leaves the group empty.
+- INTCALC looks up its rates by the account group (positions 113 to 122). The group is empty in the sample data, where `A000000000` stands in the ZIP code position, so all sample accounts get the `DEFAULT` rates.
 - COACTUPC shows amounts with nine integer digits and reads them back from the screen, so saving an account cuts a ten-digit amount even when nobody touched it. Empty fields are saved as X'00'.
 - An empty group or middle name in COACTUPC always counts as a change. After "Record changed by some one else" nothing can be saved until F12.
 - When the customer cannot be locked, COACTUPC says "Changes committed to database" although nothing was saved. When only the customer cannot be rewritten, the account stays changed.
 - COACTVWC and COACTUPC go on to read the customer when the account does not exist.
-- COCRDUPC sets the CVV to 000. COCRDUPC and COCRDSLC look for the card number only, so COCRDUPC can assign a card to another account.
+- COCRDUPC sets the CVV to 000 and accepts letters in the month and the year of the expiry date (see below). COCRDUPC and COCRDSLC look for the card number only, so COCRDUPC can assign a card to another account.
 - COCRDLIC says "NO PREVIOUS PAGES TO DISPLAY" when F7 did go back to the first page, and offers a next page that the filter leaves empty.
+- The page number of COCRDLIC has one digit. The page after 9 is numbered 1, and F7 does not go back from there.
 
 **Payments and transactions**
 - COBIL00C and COTRN02C take the highest transaction ID plus one. The end of the new payment record (FILLER) is copied from the last transaction.
-- COBIL00C reduces the balance even when the card is not found or the transaction cannot be written. Of a balance of 1,000,000,000.00 or more it pays only the last nine integer digits.
+- COBIL00C reduces the balance even when the card is not found or the transaction cannot be written. Of a balance of 1,000,000,000.00 or more it pays only the last nine integer digits. When these and the cents are all zero, it records a payment of 0.00 and leaves the balance unchanged, as often as the payment is confirmed.
 - COBIL00C fills a short account number with zeros on the right.
 - An account with several cards is an error for COACTVWC, COACTUPC and COTRN02C. COBIL00C pays with the lowest card number.
+- COTRN00C, COTRN01C and COTRN02C show amounts with eight integer digits, so the ninth digit of an amount is missing.
+- F5 in COTRN01C goes back to a list that leaves out the first transaction.
 
 **Lists, users, menus**
 - COTRN00C and COUSR00C abend with AEIP when the file is empty or the search key is behind the last record; so does COCRDLIC when there are no cards. After F7 they always offer a next page.
 - A failed delete in COUSR03C says "Unable to Update User...". COUSR02C sends the stored password to the screen; the page hides it, but the value is in the page source.
+- COUSR01C saves a user ID or password in lower case, but COSGN00C converts what is typed to upper case, so such a user cannot sign on.
 - After the options 5 and 6 of the administrator menu, which are not installed, the next key only shows the menu again.
 
 **Batch**
 - INTCALC does not add interest to the last account and does not reset its cycle amounts.
 - POSTTRAN changes the balances before it writes the transaction, so a duplicate transaction ID abends with the balances already changed. Its limit check has nine integer digits.
-- TRANREPT adds the last transaction twice to the last page total and the grand total, and does not print the total of the last account. A transaction outside the dates of CBTRN03C ends the report without totals.
+- TRANREPT adds the last transaction twice to the last page total and the grand total, and does not print the total of the last account. A transaction outside the dates of CBTRN03C ends the report without totals. An amount or total of zero is printed as spaces.
 - PRTCATBL prints negative balances without a sign.
 - CREASTMT cuts names at the first space and balances to nine digits, and cuts the end of the processing time.
 - READACCT shows the debit of the record before when an account has a debit that is not zero.
 - CBTRN01C checks the last transaction twice.
+- CBCUS01C and CBACT03C print every record twice.
+- The JCL of CBEXPORT defines the key one byte too far to the right: `KEYS(4 28)`, while the sequence number starts at offset 27.
 - COMBTRAN needs a backup and interest transactions. Without one of them it ends with a JCL error and changes nothing.
 
 ## Differences from the original
@@ -188,6 +195,13 @@ These points follow IBM documentation, or are assumptions where it is not clear:
 - POSTTRAN on a transaction master with records: file status 37.
 - The transaction loaded by TRANFILE has X'00' in its amount. The screens show it as zero. CBEXPORT abends with S0C7 on it; run TRANBKP first, or export after the daily run.
 - COBIL00C abends with ASRA when it cannot read the last transaction.
-- COCRDUPC accepts letters as a month when their low-order bits form a number from 1 to 12.
+- COCRDUPC accepts letters as a month or a year when their low-order bits form a number from 1 to 12, or from 1950 to 2099.
 - COUSR02C and COUSR03C accept F5 for a user ID that was typed on the screen itself, using the values displayed.
 - The return codes 8 and 12 of COMBTRAN for duplicate transactions.
+- COACTUPC rounds an amount typed with more than two decimal places to the nearest cent. An amount exactly halfway between two cents may differ by one cent.
+- COBIL00C reads the missing digits on the right of a short account number as zeros.
+- Reading the card of an account with several cards returns DUPKEY.
+- The abend AEIP after a STARTBR that finds no record.
+- When COACTUPC cannot rewrite the customer, the account stays changed: its SYNCPOINT ROLLBACK has no effect on files with `RECOVERY(NONE)`.
+- An amount that becomes zero because its high-order digits do not fit is shown without a minus sign.
+- SORT cuts the 41-byte lines of PRTCATBL to 40 bytes and fills the 328-byte records of CREASTMT with spaces to 350 bytes.
