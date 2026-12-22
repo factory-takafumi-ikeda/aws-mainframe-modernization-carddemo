@@ -38,7 +38,7 @@ When a transaction abends, the page shows the abend code and the way back to the
 
 ## Batch jobs
 
-`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend. The exit code is the highest return code, or 16 after an abend.
+`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend or a JCL error. The exit code is then 16, otherwise the highest return code.
 
 On the database, also while the web application is running:
 
@@ -61,9 +61,36 @@ build/install/carddemo-batch/bin/carddemo-batch TRANBKP POSTTRAN INTCALC TRANBKP
 `TRANBKP`, `POSTTRAN`, `INTCALC`, `TRANBKP`, `COMBTRAN`, then the reports `CREASTMT`, `TRANREPT` and `PRTCATBL`.
 
 - The first TRANBKP is needed. POSTTRAN opens the transaction master for OUTPUT, which fails when it holds records, and the sample data has one. POSTTRAN then abends with file status 37 and changes nothing.
-- Between the two TRANBKP runs the transaction master holds only what POSTTRAN wrote. The transactions from before the first TRANBKP, such as payments made on the screens, are only in its backup. On the mainframe that is an older generation of the backup data set. **Here the second TRANBKP replaces it**, so run the first one on its own with `--out DIR` if you want to keep them (`transact.bkup.txt`).
+- Between the two TRANBKP runs the transaction master holds only what POSTTRAN wrote, and COMBTRAN reads only the backup from the second one. The transactions from before the first TRANBKP, such as payments made on the screens, are then only in the older generation of the backup. With TRANREPT, which also makes a backup, a daily run makes three, so this generation is deleted during the next day's run. Copy it before that if you need it (see [Generations](#generations)). Every report requested on the screen CR00 makes a backup too.
 - `INTCALC` takes its date from `--parm INTCALC=2022071800` (that is also the default, as in the JCL).
 - `TRANREPT` has two date ranges. SORT selects 2022-01-01 to 2022-07-06, fixed in the JCL. CBTRN03C reads the DATEPARM data set (`dateparm.txt`), or uses the same dates when there is none. `--parm TRANREPT=2022-01-01,2022-12-31` sets both, as the screen CR00 does.
+
+### Generations
+
+Backups, rejects, interest transactions and reports are generation data groups, as in the JCL. Every run of a job adds a generation. The latest one has the plain name (`transact.bkup.txt`), and jobs that read generation (0) get this one. Older ones have a number (`transact.bkup.G0001V00.txt`). When there are more than five, the oldest is deleted. An abended step leaves no generation.
+
+| Group | Written by |
+|---|---|
+| `transact.bkup.txt` | `TRANBKP`, `TRANREPT` |
+| `transact.combined.txt` | `COMBTRAN` |
+| `transact.daly.txt`, `tranrept.txt` | `TRANREPT` |
+| `systran.txt` | `INTCALC` |
+| `dalyrejs.txt` | `POSTTRAN` |
+| `tcatbalf.bkup.txt` | `PRTCATBL` |
+
+To list the generations in the database, and to copy them to files:
+
+```
+docker compose run --rm app carddemo-batch --generations --db
+mkdir -p generations
+docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD/generations:/out" app carddemo-batch --generations --db --out /out
+```
+
+The copies all have their number in the name, so copies from an earlier day stay. Use a directory of their own for them. With `--in DIR` instead of `--db`, the command works on a directory of files.
+
+With files, use the same directory for `--in` and `--out` to build up generations from run to run. Otherwise `--in` is not changed, and `--out` gets the generations from `--in` and the new ones. On the database, a file in `--in` that belongs to a group becomes a new generation.
+
+The limit is `LIMIT(5) SCRATCH` in `DEFGDGB.jcl` and `DALYREJS.jcl`. `REPTFILE.jcl` has `LIMIT(10)` for the report `TRANREPT`, but `DEFGDGB.jcl` defines the same group with 5. The catalog listing of the original system, `app/catlg/LISTCAT.txt`, also shows it with a limit of 5 and five generations, so 5 is used here. (That listing has NOSCRATCH for `TRANSACT.BKUP` and `TRANSACT.DALY`, which keeps old data sets on disk outside the catalog. The JCL says SCRATCH, and that is what happens here.)
 
 ### Jobs
 
@@ -144,13 +171,12 @@ All of this comes from the original programs and is kept on purpose.
 - CREASTMT cuts names at the first space and balances to nine digits, and cuts the end of the processing time.
 - READACCT shows the debit of the record before when an account has a debit that is not zero.
 - CBTRN01C checks the last transaction twice.
+- COMBTRAN needs a backup and interest transactions. Without one of them it ends with a JCL error and changes nothing.
 
 ## Differences from the original
 
 - CBSTM03A has no limit on the number of cards and of transactions per card. The original has room for 51 cards with 10 transactions each. It also does not list the DD names of the job step.
 - CBIMPORT writes the cards to CARDOUT, which the JCL does not define.
-- Only the latest generation of each GDG is kept, also of the backup that TRANBKP writes (see [Daily run](#daily-run)).
-- COMBTRAN runs TRANBKP first when there is no backup.
 - A terminal sends the fields the user changed. A browser sends all of them, so the web application passes on only those with a new value. Typing the same value again does not count as input.
 - Characters that code page 037 does not have become `?`.
 - An online update waits up to 10 seconds for a record in use, for example while a batch job runs, and then reports a file error.

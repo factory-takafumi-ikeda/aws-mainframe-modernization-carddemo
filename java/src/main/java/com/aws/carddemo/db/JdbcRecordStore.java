@@ -1,6 +1,7 @@
 package com.aws.carddemo.db;
 
 import com.aws.carddemo.batch.DataSet;
+import com.aws.carddemo.batch.Generation;
 import com.aws.carddemo.batch.RecordStore;
 import com.aws.carddemo.cobol.Ebcdic;
 import java.io.IOException;
@@ -10,7 +11,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -51,7 +54,7 @@ public final class JdbcRecordStore implements RecordStore {
         if (!exists(ds)) {
             throw new UncheckedIOException(new IOException("Input data set not found: " + ds.fileName()));
         }
-        return query("SELECT record FROM batch_record WHERE file_name = ? ORDER BY record_number", ds.fileName());
+        return records(ds.fileName());
     }
 
     @Override
@@ -60,14 +63,17 @@ public final class JdbcRecordStore implements RecordStore {
             writeTable(ds, records);
             return;
         }
-        delete(ds);
+        if (ds.generation()) {
+            Generation.roll(ds, generations(ds), this::delete, this::rename);
+        } else {
+            delete(ds);
+        }
         try {
             try (PreparedStatement s = connection.prepareStatement(
                     "INSERT INTO batch_data_set (file_name) VALUES (?)")) {
                 s.setString(1, ds.fileName());
                 s.executeUpdate();
-            }
-            try (PreparedStatement s = connection.prepareStatement("INSERT INTO batch_record VALUES (?, ?, ?)")) {
+            }            try (PreparedStatement s = connection.prepareStatement("INSERT INTO batch_record VALUES (?, ?, ?)")) {
                 int number = 0;
                 for (String record : records) {
                     s.setString(1, ds.fileName());
@@ -84,14 +90,52 @@ public final class JdbcRecordStore implements RecordStore {
 
     @Override
     public void delete(DataSet ds) {
-        try (PreparedStatement s = connection.prepareStatement("DELETE FROM batch_data_set WHERE file_name = ?")) {
-            s.setString(1, ds.fileName());
+        delete(ds.fileName());
+    }
+
+    private void delete(String name) {
+        update("DELETE FROM batch_data_set WHERE file_name = ?", name);
+    }
+
+    private void rename(String from, String to) {
+        update("INSERT INTO batch_data_set SELECT ?, written_at FROM batch_data_set WHERE file_name = ?", to, from);
+        update("UPDATE batch_record SET file_name = ? WHERE file_name = ?", to, from);
+        delete(from);
+    }
+
+    private void update(String sql, String... parameters) {
+        try (PreparedStatement s = connection.prepareStatement(sql)) {
+            for (int i = 0; i < parameters.length; i++) {
+                s.setString(i + 1, parameters[i]);
+            }
             s.executeUpdate();
         } catch (SQLException e) {
             throw failure(e);
         }
     }
 
+    @Override
+    public List<Generation> generations(DataSet ds) {
+        Map<String, Instant> stored = new HashMap<>();
+        try (Statement s = connection.createStatement();
+                ResultSet rs = s.executeQuery("SELECT file_name, written_at FROM batch_data_set")) {
+            while (rs.next()) {
+                stored.put(rs.getString(1), rs.getTimestamp(2).toInstant());
+            }
+        } catch (SQLException e) {
+            throw failure(e);
+        }
+        return Generation.of(ds, stored);
+    }
+
+    @Override
+    public List<String> read(DataSet ds, Generation generation) {
+        return records(generation.storedName());
+    }
+
+    private List<String> records(String name) {
+        return query("SELECT record FROM batch_record WHERE file_name = ? ORDER BY record_number", name);
+    }
     /** Applies the difference between the table and {@code records}. */
     private void writeTable(DataSet ds, List<String> records) {
         Map<String, String> old = new TreeMap<>(Ebcdic.ORDER);

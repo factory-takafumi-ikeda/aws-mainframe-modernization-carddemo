@@ -39,12 +39,14 @@ final class JobSteps {
 
     /**
      * COMBTRAN: sorts the backup and the interest transactions together and loads them into the
-     * transaction master. When no backup exists, TRANBKP is run first, because the original
-     * job order always has it before COMBTRAN.
+     * transaction master. Both inputs are relative generation (0). Without one of them the job
+     * ends with a JCL error, before SORT can create the combined data set.
      */
     static int combtran(BatchEnvironment env, String parm) {
-        if (!env.exists(DataSet.TRANSACT_BKUP)) {
-            tranbkp(env, null);
+        for (DataSet ds : List.of(DataSet.TRANSACT_BKUP, DataSet.SYSTRAN)) {
+            if (!env.exists(ds)) {
+                throw new JclErrorException("STEP05R SORTIN: no generation (0) of " + ds.fileName());
+            }
         }
         List<String> sorted = new ArrayList<>(env.readSequential(DataSet.TRANSACT_BKUP));
         sorted.addAll(env.readSequential(DataSet.SYSTRAN));

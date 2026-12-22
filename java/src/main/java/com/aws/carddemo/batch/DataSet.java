@@ -37,6 +37,7 @@ public enum DataSet {
     DATEPARM("dateparm.txt", 80),
     /** AWS.M2.CARDDEMO.TRANREPT(+1), the daily transaction report. */
     TRANREPT("tranrept.txt", 133),
+    /** AWS.M2.CARDDEMO.TCATBALF.BKUP(+1), unloaded by PRTCATBL. */
     TCATBALF_BKUP("tcatbalf.bkup.txt", 50),
     /** AWS.M2.CARDDEMO.TCATBALF.REPT. */
     TCATBALF_REPT("tcatbalf.rept.txt", 40),
@@ -107,11 +108,19 @@ public enum DataSet {
         return keyOffset >= 0;
     }
 
-    /** Written as a new generation (+1), so that the one before it stays. */
+    /** A generation data group: a job writes a new generation (+1), and the ones before it stay. */
     public boolean generation() {
+        return generationLimit() > 0;
+    }
+
+    /**
+     * How many generations stay: LIMIT(5) in DEFGDGB.jcl and DALYREJS.jcl. REPTFILE.jcl has LIMIT(10) for
+     * TRANREPT, but DEFGDGB defines it too, and app/catlg/LISTCAT.txt shows it with 5.
+     */
+    public int generationLimit() {
         return switch (this) {
-            case DALYREJS, SYSTRAN, TRANSACT_BKUP, TRANSACT_COMBINED, TRANSACT_DALY, TRANREPT, TCATBALF_BKUP -> true;
-            default -> false;
+            case DALYREJS, SYSTRAN, TRANSACT_BKUP, TRANSACT_COMBINED, TRANSACT_DALY, TRANREPT, TCATBALF_BKUP -> 5;
+            default -> 0;
         };
     }
 

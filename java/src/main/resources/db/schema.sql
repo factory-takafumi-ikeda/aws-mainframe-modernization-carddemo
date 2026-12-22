@@ -170,7 +170,8 @@ CREATE TABLE IF NOT EXISTS tran_category (
     tran_cat_type_desc text GENERATED ALWAYS AS (pic_x(substring(record FROM 7 FOR 50))) STORED
 );
 
--- The latest generation of each sequential data set and work file of the batch jobs.
+-- The sequential data sets and work files of the batch jobs. The latest generation of a generation data
+-- group has the plain name (transact.bkup.txt), older ones have a number (transact.bkup.G0001V00.txt).
 CREATE TABLE IF NOT EXISTS batch_data_set (
     file_name text PRIMARY KEY,
     written_at timestamptz NOT NULL DEFAULT now()

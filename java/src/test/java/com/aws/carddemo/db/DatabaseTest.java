@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.aws.carddemo.batch.DataSet;
+import com.aws.carddemo.batch.Generation;
 import com.aws.carddemo.batch.InitialData;
 import com.aws.carddemo.batch.JobRun;
+import com.aws.carddemo.batch.RecordFiles;
 import com.aws.carddemo.batch.RecordStore;
 import com.aws.carddemo.cics.Browse;
 import com.aws.carddemo.cics.CicsFile;
@@ -17,12 +19,14 @@ import com.aws.carddemo.copybook.Cvact01y;
 import com.aws.carddemo.record.Rec;
 import com.aws.carddemo.vsam.IndexedFile;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -31,6 +35,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Needs a PostgreSQL database that may be emptied: CARDDEMO_DB_URL, CARDDEMO_DB_USER, CARDDEMO_DB_PASSWORD. */
 @Tag("db")
@@ -234,25 +239,44 @@ class DatabaseTest {
         assertThat(read(DataSet.ACCTDATA)).isNotEqualTo(before);
     }
 
-    /** The job stream on the database must write exactly what it writes from file to file. */
+    /** The job stream on the database must write exactly what it writes from file to file, in every generation. */
     @Test
-    void jobsWriteTheSameDataSetsAsFromFiles() throws SQLException {
-        Map<DataSet, List<String>> memory = new EnumMap<>(DataSet.class);
+    void jobsWriteTheSameDataSetsAsFromFiles(@TempDir Path dir) throws SQLException {
+        RecordStore files = new RecordFiles(dir, dir);
         for (DataSet ds : InitialData.DATA_SETS) {
-            memory.put(ds, InitialData.records(ds));
+            files.write(ds, InitialData.records(ds));
         }
-        RecordStore store = new MapStore(memory);
         JobRunner runner = new JobRunner(dataSource, CLOCK);
-        for (String job : List.of("CREASTMT", "TRANREPT", "POSTTRAN", "TRANBKP", "POSTTRAN", "INTCALC", "TRANBKP", "COMBTRAN", "CREASTMT", "TRANREPT", "PRTCATBL",
-                "READACCT", "CBEXPORT", "CBIMPORT")) {
+        for (String job : List.of("COMBTRAN", "CREASTMT", "TRANREPT", "POSTTRAN", "TRANBKP", "COMBTRAN", "POSTTRAN", "INTCALC", "TRANBKP", "COMBTRAN",
+                "CREASTMT", "TRANREPT", "PRTCATBL", "READACCT", "CBEXPORT", "CBIMPORT", "TRANREPT", "TRANREPT", "TRANREPT", "COMBTRAN")) {
             String parm = job.equals("TRANREPT") ? "2022-07-01,2022-07-31" : null;
-            JobRun expected = JobRun.run(job, store, CLOCK, parm);
+            JobRun expected = JobRun.run(job, files, CLOCK, parm);
             assertThat(runner.run(job, parm, UnaryOperator.identity())).as(job).isEqualTo(expected);
-            for (DataSet ds : memory.keySet()) {
-                assertThat(read(ds)).as(job + " " + ds).isEqualTo(sorted(ds, memory.get(ds)));
+            try (Connection c = dataSource.getConnection()) {
+                JdbcRecordStore database = new JdbcRecordStore(c);
+                for (DataSet ds : DataSet.values()) {
+                    assertThat(database.exists(ds)).as(job + " " + ds).isEqualTo(files.exists(ds));
+                    if (ds == DataSet.ACCTDATA_VBPS && files.exists(ds)) {
+                        // Variable-length records: a file read back has them filled up with spaces.
+                        assertThat(database.read(ds)).map(String::stripTrailing).isEqualTo(files.read(ds).stream().map(String::stripTrailing).toList());
+                    } else if (files.exists(ds)) {
+                        assertThat(database.read(ds)).as(job + " " + ds).isEqualTo(sorted(ds, files.read(ds)));
+                    }
+                    assertThat(contents(database, ds)).as(job + " " + ds).isEqualTo(contents(files, ds));
+                }
             }
         }
-        assertThat(memory.get(DataSet.TRANREPT)).hasSizeGreaterThan(100);
+        assertThat(files.read(DataSet.TRANREPT)).hasSizeGreaterThan(100);
+        assertThat(files.generations(DataSet.TRANSACT_BKUP)).extracting(Generation::number).containsExactly(3, 4, 5, 6, 7);
+        assertThat(files.generations(DataSet.TRANREPT)).hasSize(5);
+    }
+
+    private static Map<String, List<String>> contents(RecordStore store, DataSet ds) {
+        Map<String, List<String>> contents = new LinkedHashMap<>();
+        for (Generation g : ds.generation() ? store.generations(ds) : List.<Generation>of()) {
+            contents.put(g.absoluteName(), store.read(ds, g));
+        }
+        return contents;
     }
 
     private static List<String> sorted(DataSet ds, List<String> records) {
@@ -264,25 +288,29 @@ class DatabaseTest {
         return List.copyOf(f.records().values());
     }
 
-    private record MapStore(Map<DataSet, List<String>> files) implements RecordStore {
-        @Override
-        public boolean exists(DataSet ds) {
-            return files.containsKey(ds);
+    @Test
+    void combtranWithoutABackupChangesNothing() throws SQLException {
+        JobRunner runner = new JobRunner(dataSource, CLOCK);
+        JobRun run = runner.run("COMBTRAN", null, UnaryOperator.identity());
+        assertThat(run.result()).isEqualTo("JCL ERROR");
+        assertThat(run.returnCode()).isEqualTo(16);
+        assertThat(run.sysout()).contains("transact.bkup.txt");
+        assertThat(read(DataSet.TRANSACT)).isEqualTo(InitialData.records(DataSet.TRANSACT));
+        try (Connection c = dataSource.getConnection()) {
+            assertThat(new JdbcRecordStore(c).generations(DataSet.TRANSACT_BKUP)).isEmpty();
         }
+    }
 
-        @Override
-        public List<String> read(DataSet ds) {
-            return files.get(ds);
-        }
-
-        @Override
-        public void write(DataSet ds, List<String> records) {
-            files.put(ds, List.copyOf(records));
-        }
-
-        @Override
-        public void delete(DataSet ds) {
-            files.remove(ds);
+    @Test
+    void loadedFilesBecomeNewGenerations(@TempDir Path dir) throws SQLException {
+        new JobRunner(dataSource, CLOCK).run("TRANBKP", null, UnaryOperator.identity());
+        RecordFiles files = new RecordFiles(dir, dir);
+        String record = "9".repeat(350);
+        files.write(DataSet.TRANSACT_BKUP, List.of(record));
+        Database.load(dataSource, files);
+        try (Connection c = dataSource.getConnection()) {
+            assertThat(contents(new JdbcRecordStore(c), DataSet.TRANSACT_BKUP)).isEqualTo(Map.of(
+                    "transact.bkup.G0001V00.txt", InitialData.records(DataSet.TRANSACT), "transact.bkup.G0002V00.txt", List.of(record)));
         }
     }
 

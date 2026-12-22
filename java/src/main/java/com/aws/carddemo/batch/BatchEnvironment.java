@@ -29,10 +29,12 @@ public final class BatchEnvironment {
     private final Map<DataSet, IndexedFile> indexed = new EnumMap<>(DataSet.class);
     private final Map<DataSet, List<String>> sequential = new EnumMap<>(DataSet.class);
     private final Set<DataSet> written = new LinkedHashSet<>();
-    private final Map<DataSet, Before> newInStep = new EnumMap<>(DataSet.class);
+    /** The data sets the current step created, with what was in memory of the one before; null if nothing. */
+    private final Map<DataSet, List<String>> newInStep = new EnumMap<>(DataSet.class);
+    private final List<NewGeneration> newGenerations = new ArrayList<>();
 
-    /** What this environment knew of a data set before the current step created it. */
-    private record Before(List<String> records, boolean written) {
+    /** A generation that a finished step created. */
+    private record NewGeneration(DataSet ds, List<String> records) {
     }
 
     public BatchEnvironment(RecordStore store, CobolClock clock, PrintStream sysout) {
@@ -102,12 +104,14 @@ public final class BatchEnvironment {
     public List<String> openSequentialOutput(DataSet ds) {
         List<String> out = new ArrayList<>();
         // EXPORT.DATA is defined as a KSDS before the program opens it.
-        if (!ds.indexed() && ds != DataSet.EXPORT_DATA) {
-            newInStep.putIfAbsent(ds, new Before(sequential.get(ds), written.contains(ds)));
+        if (!ds.indexed() && ds != DataSet.EXPORT_DATA && !newInStep.containsKey(ds)) {
+            newInStep.put(ds, sequential.get(ds));
         }
         sequential.put(ds, out);
         indexed.remove(ds);
-        written.add(ds);
+        if (!ds.generation()) {
+            written.add(ds);
+        }
         return out;
     }
 
@@ -117,6 +121,11 @@ public final class BatchEnvironment {
 
     /** Keeps what the step wrote: DISP=(NEW,CATLG). */
     void endStep() {
+        for (DataSet ds : newInStep.keySet()) {
+            if (ds.generation()) {
+                newGenerations.add(new NewGeneration(ds, sequential.get(ds)));
+            }
+        }
         newInStep.clear();
     }
 
@@ -127,28 +136,27 @@ public final class BatchEnvironment {
     void abendStep() {
         newInStep.forEach((ds, before) -> {
             sequential.remove(ds);
-            written.remove(ds);
             if (!ds.generation()) {
+                written.remove(ds);
                 store.delete(ds);
-                return;
-            }
-            if (before.records() != null) {
-                sequential.put(ds, before.records());
-            }
-            if (before.written()) {
-                written.add(ds);
+            } else if (before != null) {
+                sequential.put(ds, before);
             }
         });
         newInStep.clear();
     }
 
-    /** Writes every data set opened for output or I-O to the store. */
+    /** Writes every new generation, and every data set opened for output or I-O since the last call, to the store. */
     public void flush() {
+        endStep();
+        newGenerations.forEach(g -> store.write(g.ds(), g.records()));
+        newGenerations.clear();
         for (DataSet ds : written) {
             store.write(ds, indexed.containsKey(ds)
                     ? new ArrayList<>(indexed.get(ds).records().values())
                     : sequential.getOrDefault(ds, List.of()));
         }
+        written.clear();
     }
 
     private IndexedFile indexed(DataSet ds) {

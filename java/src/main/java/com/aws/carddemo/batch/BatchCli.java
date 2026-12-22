@@ -2,6 +2,7 @@ package com.aws.carddemo.batch;
 
 import com.aws.carddemo.cobol.CobolClock;
 import com.aws.carddemo.db.Database;
+import com.aws.carddemo.db.JdbcRecordStore;
 import com.aws.carddemo.db.JobRunner;
 import com.aws.carddemo.db.Settings;
 import java.io.ByteArrayOutputStream;
@@ -11,7 +12,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,21 +28,30 @@ import javax.sql.DataSource;
  * <pre>
  * carddemo-batch JOB [JOB ...] --in DIR --out DIR [--current-date YYYYMMDDHHMMSSss] [--parm JOB=VALUE]
  * carddemo-batch JOB [JOB ...] --db [--in DIR] [--out DIR] [--current-date ...] [--parm ...]
+ * carddemo-batch --generations (--db | --in DIR) [--out DIR]
  * </pre>
  *
  * Jobs run in the order given and share data sets, like the JCL run in sequence. After each
  * job, the data sets it wrote are in {@code --out}, with {@code SYSOUT-<JOB>.txt} (DISPLAY
- * output) and {@code RESULT-<JOB>.txt} ({@code RC=nnnn} or {@code ABEND=code}).
- * The process exit code is the highest return code, or 16 after an abend.
+ * output) and {@code RESULT-<JOB>.txt} ({@code RC=nnnn}, {@code ABEND=code} or
+ * {@code JCL ERROR}). An abend or a JCL error ends the run. The process exit code is then 16, else
+ * the highest return code.
  *
  * <p>With {@code --db} the files in {@code --in} replace the data sets of the same name in the
  * database before the first job, and {@code --out} gets a copy of what the jobs write.
+ * A file of a generation data group becomes a new generation.
+ *
+ * <p>{@code --generations} lists the generations of every generation data group and, with {@code --out},
+ * copies them.
  */
 public final class BatchCli {
+
+    private static final DateTimeFormatter WRITTEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final List<String> jobs = new ArrayList<>();
     private final Map<String, String> parms = new HashMap<>();
     private boolean database;
+    private boolean generations;
     private Path in;
     private Path outDir;
     private CobolClock clock = CobolClock.system();
@@ -70,6 +83,9 @@ public final class BatchCli {
             if (cli.outDir != null) {
                 Files.createDirectories(cli.outDir);
             }
+            if (cli.generations) {
+                return cli.listGenerations(out);
+            }
             return cli.database ? cli.runOnDatabase(out, err) : cli.runOnFiles(out, err);
         } catch (IOException | UncheckedIOException e) {
             err.println("I/O error: " + e.getMessage());
@@ -84,6 +100,10 @@ public final class BatchCli {
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals("--db")) {
                 database = true;
+                continue;
+            }
+            if (args[i].equals("--generations")) {
+                generations = true;
                 continue;
             }
             if (!args[i].startsWith("--")) {
@@ -110,6 +130,9 @@ public final class BatchCli {
                 }
             }
         }
+        if (generations) {
+            return jobs.isEmpty() && database == (in == null);
+        }
         return !jobs.isEmpty() && (database || in != null && outDir != null);
     }
 
@@ -122,7 +145,7 @@ public final class BatchCli {
             JobRun run = JobRun.run(job, env, parms.get(job), sysout);
             report(job, run, out, err);
             maxRc = Math.max(maxRc, run.returnCode());
-            if (run.abended()) {
+            if (run.failed()) {
                 break;
             }
         }
@@ -141,15 +164,15 @@ public final class BatchCli {
             JobRun run = runner.run(job, parms.get(job), store -> outDir == null ? store : new CopyingStore(store, new RecordFiles(outDir, outDir)));
             report(job, run, out, err);
             maxRc = Math.max(maxRc, run.returnCode());
-            if (run.abended()) {
+            if (run.failed()) {
                 break;
             }
         }
         return maxRc;
     }
 
-    /** A store that also writes every data set to {@code copy}. */
-    private record CopyingStore(RecordStore store, RecordStore copy) implements RecordStore {
+    /** A store that also writes every data set to {@code copy}, a generation data group with all its generations. */
+    private record CopyingStore(RecordStore store, RecordFiles copy) implements RecordStore {
         @Override
         public boolean exists(DataSet ds) {
             return store.exists(ds);
@@ -163,7 +186,11 @@ public final class BatchCli {
         @Override
         public void write(DataSet ds, List<String> records) {
             store.write(ds, records);
-            copy.write(ds, records);
+            if (ds.generation()) {
+                copy.copyGenerations(ds, store);
+            } else {
+                copy.write(ds, records);
+            }
         }
 
         @Override
@@ -171,10 +198,60 @@ public final class BatchCli {
             store.delete(ds);
             copy.delete(ds);
         }
+
+        @Override
+        public List<Generation> generations(DataSet ds) {
+            return store.generations(ds);
+        }
+
+        @Override
+        public List<String> read(DataSet ds, Generation generation) {
+            return store.read(ds, generation);
+        }
     }
 
+    private int listGenerations(PrintStream out) throws IOException, SQLException {
+        if (!database) {
+            listGenerations(new RecordFiles(in, in), out);
+            return 0;
+        }
+        DataSource dataSource = Settings.fromEnvironment().dataSource();
+        Database.prepare(dataSource);
+        try (Connection connection = dataSource.getConnection()) {
+            // One snapshot, so that a job that ends meanwhile cannot take a listed generation away.
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            connection.setAutoCommit(false);
+            listGenerations(new JdbcRecordStore(connection), out);
+            connection.commit();
+        }
+        return 0;
+    }
+
+    /**
+     * Lists the generations and copies them to {@code --out}. The copies all have their number in the name,
+     * so that copies from an earlier day stay.
+     */
+    private void listGenerations(RecordStore store, PrintStream out) throws IOException {
+        for (DataSet ds : DataSet.values()) {
+            if (outDir != null && ds.generation() && Files.exists(outDir.resolve(ds.fileName()))) {
+                throw new IOException(outDir + " has generations of its own: " + ds.fileName());
+            }
+        }
+        for (DataSet ds : DataSet.values()) {
+            List<Generation> generations = store.generations(ds);
+            for (Generation g : ds.generation() ? generations : List.<Generation>of()) {
+                List<String> records = store.read(ds, g);
+                int relative = generations.indexOf(g) - generations.size() + 1;
+                out.printf("%-34s %3d  %s %7d records%n", g.absoluteName(), relative,
+                        WRITTEN.format(g.written().atZone(ZoneId.systemDefault())), records.size());
+                if (outDir != null) {
+                    RecordFiles.write(outDir.resolve(g.absoluteName()), records);
+                }
+            }
+        }
+    }
     private void report(String job, JobRun run, PrintStream out, PrintStream err) throws IOException {
-        if (run.abended()) {
+        if (run.failed()) {
             err.println(job + " " + run.result() + ": " + run.reason());
         }
         if (outDir != null) {
@@ -187,6 +264,7 @@ public final class BatchCli {
     private static void usage(PrintStream p) {
         p.println("usage: carddemo-batch JOB [JOB ...] --in DIR --out DIR [--current-date YYYYMMDDHHMMSSss] [--parm JOB=VALUE]");
         p.println("       carddemo-batch JOB [JOB ...] --db [--in DIR] [--out DIR] [--current-date ...] [--parm ...]");
+        p.println("       carddemo-batch --generations (--db | --in DIR) [--out DIR]");
         p.println("jobs: " + Jobs.names());
         p.println("--db uses " + Settings.VARIABLES);
     }

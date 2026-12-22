@@ -7,15 +7,15 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The outcome of one job: {@code result} is {@code RC=nnnn} or {@code ABEND=code}, {@code reason}
- * says why it abended, and {@code sysout} is the DISPLAY output.
+ * The outcome of one job: {@code result} is {@code RC=nnnn}, {@code ABEND=code} or {@code JCL ERROR},
+ * {@code reason} says why it did not end normally, and {@code sysout} is the DISPLAY output.
  */
 public record JobRun(int returnCode, String result, String reason, String sysout) {
 
-    /** Return code reported for an abend. */
-    public static final int ABENDED = 16;
+    /** Return code reported for an abend or a JCL error. */
+    public static final int FAILED = 16;
 
-    public boolean abended() {
+    public boolean failed() {
         return reason != null;
     }
 
@@ -30,7 +30,7 @@ public record JobRun(int returnCode, String result, String reason, String sysout
     }
 
     static JobRun run(String job, BatchEnvironment env, String parm, ByteArrayOutputStream sysout) {
-        int rc = ABENDED;
+        int rc = FAILED;
         String result;
         String reason = null;
         try {
@@ -39,6 +39,10 @@ public record JobRun(int returnCode, String result, String reason, String sysout
         } catch (AbendException e) {
             result = "ABEND=" + e.abendCode();
             reason = e.getMessage();
+        } catch (JclErrorException e) {
+            result = "JCL ERROR";
+            reason = e.getMessage();
+            env.display(job + " JCL ERROR " + reason);
         }
         env.flush();
         return new JobRun(rc, result, reason, sysout.toString(StandardCharsets.ISO_8859_1));

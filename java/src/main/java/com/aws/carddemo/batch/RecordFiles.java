@@ -5,28 +5,53 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 
-/** Data sets as files: read from one directory, written to another. */
+/**
+ * Data sets as files: read from one directory, written to another. What has been written is also read
+ * from there. The first new generation of a generation data group takes the older ones along, so that the
+ * output directory has the whole group.
+ */
 public final class RecordFiles implements RecordStore {
 
     private final Path inDir;
     private final Path outDir;
+    private final Set<DataSet> changed = EnumSet.noneOf(DataSet.class);
 
     public RecordFiles(Path inDir, Path outDir) {
         this.inDir = inDir;
         this.outDir = outDir;
     }
 
+    private Path path(DataSet ds, String name) {
+        return (changed.contains(ds) ? outDir : inDir).resolve(name);
+    }
+
     @Override
     public boolean exists(DataSet ds) {
-        return Files.exists(inDir.resolve(ds.fileName()));
+        return Files.exists(path(ds, ds.fileName()));
     }
 
     @Override
     public List<String> read(DataSet ds) {
-        Path p = inDir.resolve(ds.fileName());
+        return read(ds, ds.fileName());
+    }
+
+    @Override
+    public List<String> read(DataSet ds, Generation generation) {
+        return read(ds, generation.storedName());
+    }
+
+    private List<String> read(DataSet ds, String name) {
+        Path p = path(ds, name);
         return ds.binary() ? readBinary(p, ds.recordLength()) : read(p, ds.recordLength());
     }
 
@@ -34,7 +59,30 @@ public final class RecordFiles implements RecordStore {
     public void write(DataSet ds, List<String> records) {
         try {
             Files.createDirectories(outDir);
+            if (ds.generation()) {
+                if (!changed.contains(ds) && !(Files.isDirectory(inDir) && Files.isSameFile(inDir, outDir))) {
+                    copyGenerations(ds, new RecordFiles(inDir, inDir));
+                }
+                Generation.roll(ds, generationsIn(outDir, ds), this::deleteOutput, this::renameOutput);
+            }
             write(outDir.resolve(ds.fileName()), records, ds.binary() ? "" : "\n");
+            changed.add(ds);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Gives the output directory the same generations of {@code ds} as {@code from} has. */
+    void copyGenerations(DataSet ds, RecordStore from) {
+        try {
+            Files.createDirectories(outDir);
+            generationsIn(outDir, ds).forEach(g -> deleteOutput(g.storedName()));
+            for (Generation g : from.generations(ds)) {
+                Path p = outDir.resolve(g.storedName());
+                write(p, from.read(ds, g));
+                Files.setLastModifiedTime(p, FileTime.from(g.written()));
+            }
+            changed.add(ds);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -42,8 +90,41 @@ public final class RecordFiles implements RecordStore {
 
     @Override
     public void delete(DataSet ds) {
+        deleteOutput(ds.fileName());
+        changed.add(ds);
+    }
+
+    private void deleteOutput(String name) {
         try {
-            Files.deleteIfExists(outDir.resolve(ds.fileName()));
+            Files.deleteIfExists(outDir.resolve(name));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void renameOutput(String from, String to) {
+        try {
+            Files.move(outDir.resolve(from), outDir.resolve(to));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public List<Generation> generations(DataSet ds) {
+        return generationsIn(changed.contains(ds) ? outDir : inDir, ds);
+    }
+
+    private static List<Generation> generationsIn(Path dir, DataSet ds) {
+        if (!Files.isDirectory(dir)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(dir)) {
+            Map<String, Instant> stored = new HashMap<>();
+            for (Path p : files.toList()) {
+                stored.put(p.getFileName().toString(), Files.getLastModifiedTime(p).toInstant());
+            }
+            return Generation.of(ds, stored);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
