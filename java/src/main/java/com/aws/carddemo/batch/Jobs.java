@@ -51,7 +51,7 @@ public final class Jobs {
 
     /** The jobs of the initial load: define the file again and fill it with the data of the repository. */
     private static List<Supplier<Step>> load(DataSet ds) {
-        return List.of(() -> (env, parm) -> BatchSupport.repro(env, InitialData.records(ds), env.openOutput(ds)));
+        return List.of(() -> (env, parm) -> BatchSupport.repro(env, InitialData.records(ds), env.define(ds)));
     }
 
     static boolean exists(String job) {

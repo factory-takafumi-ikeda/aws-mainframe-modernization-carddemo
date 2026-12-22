@@ -41,6 +41,18 @@ class Cobil00cTest {
     }
 
     @Test
+    void theEndOfTheLastTransactionIsCarriedOver() {
+        Rec last = Rec.workingStorage(Cvtra05y.LAYOUT);
+        last.text(Cvtra05y.TRAN_ID, "0000000000000041");
+        String filler = "ABCDEFGHIJ1234567890";
+        t.files.get(DataSet.TRANSACT).write(last.raw().substring(0, 330) + filler);
+        t.start("COBIL00C").press(Aid.ENTER, "ACTIDIN", ACCT, "CONFIRM", "Y");
+        Rec paid = transaction("0000000000000042");
+        assertThat(paid.raw().substring(330)).isEqualTo(filler);
+        assertThat(paid.text(Cvtra05y.TRAN_MERCHANT_NAME).strip()).isEqualTo("BILL PAYMENT");
+    }
+
+    @Test
     void creditBalanceHasNothingToPay() {
         t.balance(ACCT, "-0.01");
         t.start("COBIL00C").press(Aid.ENTER, "ACTIDIN", ACCT, "CONFIRM", "Y");

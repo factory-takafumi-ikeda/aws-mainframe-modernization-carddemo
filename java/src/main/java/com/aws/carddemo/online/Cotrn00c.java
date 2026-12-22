@@ -56,7 +56,8 @@ public final class Cotrn00c extends ListSupport {
 
     /**
      * TRAN-AMT moved to an edited item. The record that the initial load puts into TRANSACT has
-     * X'00' there, which PACK and ED on z/OS turn into zero instead of a data exception.
+     * X'00' there. Showing it as zero, instead of a data exception, is an assumption about the
+     * instructions the compiler generates and was not checked on z/OS.
      */
     static String editedAmount(Rec transaction) {
         return WS_TRAN_AMT.format(Text.isLowValues(transaction.text(Cvtra05y.TRAN_AMT))

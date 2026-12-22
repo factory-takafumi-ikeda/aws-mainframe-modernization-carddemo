@@ -9,6 +9,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -64,8 +65,20 @@ public final class BatchEnvironment {
         return indexed(ds);
     }
 
-    /** OPEN OUTPUT of a VSAM KSDS, or DEFINE CLUSTER: starts empty. */
-    public IndexedFile openOutput(DataSet ds) {
+    /**
+     * OPEN OUTPUT of a VSAM KSDS defined without REUSE, which only an empty file allows.
+     *
+     * @return empty when the open fails because the file holds records
+     */
+    public Optional<IndexedFile> openOutput(DataSet ds) {
+        if (!exists(ds)) {
+            return Optional.of(define(ds));
+        }
+        return indexed(ds).records().isEmpty() ? Optional.of(openIo(ds)) : Optional.empty();
+    }
+
+    /** DELETE and DEFINE CLUSTER: the file starts empty. */
+    public IndexedFile define(DataSet ds) {
         IndexedFile f = ds.newIndexedFile();
         indexed.put(ds, f);
         sequential.remove(ds);

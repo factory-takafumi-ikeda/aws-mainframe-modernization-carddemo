@@ -17,7 +17,6 @@ import java.util.List;
 /** The SORT and IDCAMS steps of the jobs, each with the same effect on the data sets as the JCL. */
 final class JobSteps {
 
-    /** PARM-START-DATE and PARM-END-DATE in TRANREPT.jcl. */
     private static final String DEFAULT_DATES = "2022-01-01 2022-07-06";
 
     private static final Pic CENTS = Pic.of("9(11)");
@@ -34,7 +33,7 @@ final class JobSteps {
     /** TRANBKP: unloads the transaction master and defines it again, empty. */
     static int tranbkp(BatchEnvironment env, String parm) {
         unload(env, DataSet.TRANSACT, DataSet.TRANSACT_BKUP);
-        env.openOutput(DataSet.TRANSACT);
+        env.define(DataSet.TRANSACT);
         return 0;
     }
 
@@ -55,26 +54,27 @@ final class JobSteps {
     }
 
     /**
-     * TRANREPT, STEP05R: unloads the transaction master and selects the transactions processed
-     * between two dates, sorted by card number. The dates come from {@code parm}
-     * ({@code YYYY-MM-DD,YYYY-MM-DD}), else from the DATEPARM data set, else from the JCL, and
-     * are used for both the selection and the DATEPARM read by CBTRN03C.
+     * PARM-START-DATE and PARM-END-DATE of TRANREPT, in the layout of a DATEPARM record: those in
+     * {@code parm} ({@code YYYY-MM-DD,YYYY-MM-DD}, as CORPT00C puts them into the JCL), else the
+     * values in TRANREPT.jcl.
      */
-    static int tranreptSort(BatchEnvironment env, String parm) {
-        String dates;
-        if (parm != null) {
-            dates = parm.replace(',', ' ');
-            env.openSequentialOutput(DataSet.DATEPARM).add(Text.move(dates, 80));
-        } else if (env.exists(DataSet.DATEPARM)) {
-            List<String> cards = env.readSequential(DataSet.DATEPARM);
-            dates = cards.isEmpty() ? DEFAULT_DATES : cards.getFirst();
-        } else {
-            dates = DEFAULT_DATES;
-            env.openSequentialOutput(DataSet.DATEPARM).add(Text.move(dates, 80));
+    static String tranreptDates(String parm) {
+        if (parm == null) {
+            return DEFAULT_DATES;
         }
-        if (dates.length() < 21) {
+        if (!parm.matches(".{10},.{10}")) {
             throw new IllegalArgumentException("TRANREPT needs YYYY-MM-DD,YYYY-MM-DD: " + parm);
         }
+        return parm.replace(',', ' ');
+    }
+
+    /**
+     * TRANREPT, STEP05R: unloads the transaction master and selects the transactions processed
+     * between two dates, sorted by card number. Without a {@code parm} the dates are those in
+     * the JCL, whatever the DATEPARM data set says.
+     */
+    static int tranreptSort(BatchEnvironment env, String parm) {
+        String dates = tranreptDates(parm);
         String start = dates.substring(0, 10);
         String end = dates.substring(11, 21);
         unload(env, DataSet.TRANSACT, DataSet.TRANSACT_BKUP);
@@ -121,6 +121,6 @@ final class JobSteps {
                 .thenComparing(r -> r.substring(0, 16), Ebcdic.ORDER));
         return repro(env, sorted.stream()
                 .map(r -> r.substring(262, 278) + r.substring(0, 262) + r.substring(278, 328))
-                .toList(), env.openOutput(DataSet.TRXFL));
+                .toList(), env.define(DataSet.TRXFL));
     }
 }

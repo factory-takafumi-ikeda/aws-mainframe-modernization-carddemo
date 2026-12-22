@@ -218,7 +218,14 @@ class DatabaseTest {
             new JdbcRecordStore(c).write(DataSet.DALYTRAN, daily);
         }
         List<String> before = read(DataSet.ACCTDATA);
-        JobRun run = new JobRunner(dataSource, CLOCK).run("POSTTRAN", null, UnaryOperator.identity());
+        JobRunner runner = new JobRunner(dataSource, CLOCK);
+        assertThat(runner.run("POSTTRAN", null, UnaryOperator.identity()).sysout())
+                .contains("ERROR OPENING TRANSACTION FILE", "NNNN0037");
+        assertThat(read(DataSet.ACCTDATA)).isEqualTo(before);
+        assertThat(read(DataSet.TRANSACT)).isEqualTo(InitialData.records(DataSet.TRANSACT));
+
+        runner.run("TRANBKP", null, UnaryOperator.identity());
+        JobRun run = runner.run("POSTTRAN", null, UnaryOperator.identity());
         assertThat(run.result()).isEqualTo("ABEND=U0999");
         assertThat(read(DataSet.TRANSACT)).hasSize(2);
         try (Connection c = dataSource.getConnection()) {
@@ -236,7 +243,7 @@ class DatabaseTest {
         }
         RecordStore store = new MapStore(memory);
         JobRunner runner = new JobRunner(dataSource, CLOCK);
-        for (String job : List.of("CREASTMT", "TRANREPT", "POSTTRAN", "INTCALC", "TRANBKP", "COMBTRAN", "CREASTMT", "TRANREPT", "PRTCATBL",
+        for (String job : List.of("CREASTMT", "TRANREPT", "POSTTRAN", "TRANBKP", "POSTTRAN", "INTCALC", "TRANBKP", "COMBTRAN", "CREASTMT", "TRANREPT", "PRTCATBL",
                 "READACCT", "CBEXPORT", "CBIMPORT")) {
             String parm = job.equals("TRANREPT") ? "2022-07-01,2022-07-31" : null;
             JobRun expected = JobRun.run(job, store, CLOCK, parm);

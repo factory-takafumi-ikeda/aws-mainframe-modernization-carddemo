@@ -3,6 +3,7 @@ package com.aws.carddemo.batch;
 import static com.aws.carddemo.batch.BatchFixture.account;
 import static com.aws.carddemo.batch.BatchFixture.dalytran;
 import static com.aws.carddemo.batch.BatchFixture.tcatbal;
+import static com.aws.carddemo.batch.BatchFixture.transaction;
 import static com.aws.carddemo.batch.BatchFixture.xref;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -137,6 +138,37 @@ class Cbtrn02cTest {
         env.flush();
         assertThat(acct(f.output(DataSet.ACCTDATA)).num(Cvact01y.ACCT_CURR_BAL)).isEqualByComparingTo(new BigDecimal("3.00"));
         assertThat(f.sysout()).contains("ERROR WRITING TO TRANSACTION FILE", "FILE STATUS IS: NNNN0022", "ABENDING PROGRAM");
+    }
+
+    @Test
+    void aTransactionMasterWithRecordsCannotBeOpened() throws Exception {
+        BatchFixture f = fixture(account(1, "0", "1000.00", "0", "0", "2025-05-20", "A000000000"),
+                dalytran("0000000000000002", "01", 1, "1.00", CARD, TS));
+        f.write(DataSet.TRANSACT, transaction("0000000000000001", "1.00", CARD, "2022-01-01"));
+        f.write(DataSet.DALYREJS, "rejects of the day before");
+        BatchEnvironment env = f.env();
+        assertThatThrownBy(() -> Jobs.run("POSTTRAN", env, null))
+                .isInstanceOfSatisfying(AbendException.class, e -> assertThat(e.abendCode()).isEqualTo("U0999"));
+        env.flush();
+        assertThat(f.sysout()).isEqualTo("""
+                START OF EXECUTION OF PROGRAM CBTRN02C
+                ERROR OPENING TRANSACTION FILE
+                FILE STATUS IS: NNNN0037
+                ABENDING PROGRAM
+                """);
+        assertThat(f.out).doesNotExist();
+    }
+
+    @Test
+    void theTransactionMasterCanBeOpenedAfterTheBackup() throws Exception {
+        BatchFixture f = fixture(account(1, "0", "1000.00", "0", "0", "2025-05-20", "A000000000"),
+                dalytran("0000000000000002", "01", 1, "1.00", CARD, TS));
+        f.write(DataSet.TRANSACT, transaction("0000000000000001", "1.00", CARD, "2022-01-01"));
+        BatchEnvironment env = f.env();
+        Jobs.run("TRANBKP", env, null);
+        assertThat(Jobs.run("POSTTRAN", env, null)).isZero();
+        env.flush();
+        assertThat(f.output(DataSet.TRANSACT)).singleElement().asString().startsWith("0000000000000002");
     }
 
     private static String pad(String s, int n) {

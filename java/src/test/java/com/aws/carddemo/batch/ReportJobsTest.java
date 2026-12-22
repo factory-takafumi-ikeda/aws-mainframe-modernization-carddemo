@@ -68,6 +68,32 @@ class ReportJobsTest {
         assertThat(f.output(DataSet.TRANSACT_BKUP)).hasSize(4);
     }
 
+    /** SORT takes its dates from the JCL and CBTRN03C from DATEPARM. */
+    @Test
+    void theDateParameterDoesNotChangeTheSelection() throws Exception {
+        f.write(DataSet.TRANSACT,
+                transaction("0000000000000001", "1.00", CARD_1, "2022-02-01"),
+                transaction("0000000000000002", "2.00", CARD_1, "2022-06-01"),
+                transaction("0000000000000003", "4.00", CARD_2, "2022-02-01"),
+                transaction("0000000000000004", "8.00", CARD_2, "2022-08-01"));
+        f.write(DataSet.DATEPARM, "2022-02-01 2022-12-31");
+        run("TRANREPT", null);
+        assertThat(f.output(DataSet.TRANSACT_DALY)).hasSize(3);
+        assertThat(starting(f.output(DataSet.TRANREPT), "Grand Total")).containsExactly(dots("Grand Total", 86, "+         11.00"));
+        assertThat(f.output(DataSet.TRANREPT).getFirst().stripTrailing()).endsWith("Date Range: 2022-02-01 to 2022-12-31");
+
+        f.write(DataSet.DATEPARM, "2022-02-01 2022-02-28");
+        run("TRANREPT", null);
+        assertThat(f.output(DataSet.TRANSACT_DALY)).hasSize(3);
+        assertThat(f.output(DataSet.TRANREPT)).hasSize(5);
+        assertThat(starting(f.output(DataSet.TRANREPT), "Grand Total")).isEmpty();
+
+        run("TRANREPT", "2022-08-01,2022-08-31");
+        assertThat(f.output(DataSet.TRANSACT_DALY)).hasSize(1);
+        assertThat(starting(f.output(DataSet.TRANREPT), "Grand Total")).containsExactly(dots("Grand Total", 86, "+         16.00"));
+        assertThat(f.out.resolve(DataSet.DATEPARM.fileName())).doesNotExist();
+    }
+
     @Test
     void totalsLoseHighOrderDigitsAndZeroTotalsAreBlank() throws Exception {
         f.write(DataSet.TRANSACT,
@@ -219,13 +245,12 @@ class ReportJobsTest {
         Jobs.run("TRANREPT", env, null);
         env.flush();
         List<String> report = f.output(DataSet.TRANREPT);
-        env.openOutput(DataSet.CARDXREF);
+        env.define(DataSet.CARDXREF);
         assertThatThrownBy(() -> Jobs.run("TRANREPT", env, "2022-01-01,2022-01-31")).isInstanceOf(AbendException.class);
-        env.openOutput(DataSet.TRANSACT);
+        env.define(DataSet.TRANSACT);
         assertThatThrownBy(() -> Jobs.run("CREASTMT", env, null)).isInstanceOf(AbendException.class);
         env.flush();
         assertThat(f.output(DataSet.TRANREPT)).isEqualTo(report);
-        assertThat(f.output(DataSet.DATEPARM)).singleElement().asString().startsWith("2022-01-01 2022-01-31");
         assertThat(f.output(DataSet.TRXFL)).isEmpty();
         assertThat(f.out.resolve(DataSet.STATEMNT_PS.fileName())).doesNotExist();
         assertThat(f.out.resolve(DataSet.STATEMNT_HTML.fileName())).doesNotExist();

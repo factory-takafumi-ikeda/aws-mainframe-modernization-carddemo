@@ -209,7 +209,11 @@ public final class Cobil00c extends OnlineSupport {
         FileControl.Read read = browse.readPrev();
         browse.end();
         return switch (read.resp()) {
-            case NORMAL -> Rec.of(Cvtra05y.LAYOUT, read.record()).text(Cvtra05y.TRAN_ID);
+            case NORMAL -> {
+                // The FILLER of this record ends up in the new transaction: INITIALIZE leaves it alone.
+                tranRecord.raw(read.record());
+                yield tranRecord.text(Cvtra05y.TRAN_ID);
+            }
             case ENDFILE -> "0".repeat(16);
             // The program goes on with TRAN-ID = HIGH-VALUES, which is not numeric data for ADD 1 TO WS-TRAN-ID-NUM.
             default -> throw new AbendException("ASRA", "Unable to lookup Transaction...");

@@ -73,7 +73,9 @@ public final class Cbtrn02c implements BatchProgram {
         int procedureDivision() {
             env.display("START OF EXECUTION OF PROGRAM CBTRN02C");
             dalytranFile = env.readSequential(DataSet.DALYTRAN); // 0000-DALYTRAN-OPEN
-            transactFile = env.openOutput(DataSet.TRANSACT); // 0100-TRANFILE-OPEN
+            // Status 37: VSAM cannot open a file with records for OUTPUT unless it is defined with REUSE.
+            transactFile = env.openOutput(DataSet.TRANSACT) // 0100-TRANFILE-OPEN
+                    .orElseThrow(() -> ioError(env, "ERROR OPENING TRANSACTION FILE", "37"));
             xrefFile = env.openInput(DataSet.CARDXREF); // 0200-XREFFILE-OPEN
             dalyrejsFile = env.openSequentialOutput(DataSet.DALYREJS); // 0300-DALYREJS-OPEN
             accountFile = env.openIo(DataSet.ACCTDATA); // 0400-ACCTFILE-OPEN

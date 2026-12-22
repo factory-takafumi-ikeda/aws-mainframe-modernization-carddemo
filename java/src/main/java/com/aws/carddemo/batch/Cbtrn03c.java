@@ -77,7 +77,7 @@ public final class Cbtrn03c implements BatchProgram {
         xrefFile = env.openInput(DataSet.CARDXREF); // 0200-CARDXREF-OPEN
         trantypeFile = env.openInput(DataSet.TRANTYPE); // 0300-TRANTYPE-OPEN
         trancatgFile = env.openInput(DataSet.TRANCATG); // 0400-TRANCATG-OPEN
-        List<String> dateParms = env.readSequential(DataSet.DATEPARM); // 0500-DATEPARM-OPEN
+        List<String> dateParms = dateParm(parm); // 0500-DATEPARM-OPEN
         if (!dateParms.isEmpty()) { // 0550-DATEPARM-READ
             wsStartDate = dateParms.getFirst().substring(0, 10);
             wsEndDate = dateParms.getFirst().substring(11, 21);
@@ -86,6 +86,12 @@ public final class Cbtrn03c implements BatchProgram {
         }
         env.display("END OF EXECUTION OF PROGRAM CBTRN03C");
         return 0;
+    }
+
+    /** The job submitted by CORPT00C has the dates in its JCL (DATEPARM DD *) instead of the DATEPARM data set. */
+    private List<String> dateParm(String parm) {
+        return parm == null && env.exists(DataSet.DATEPARM)
+                ? env.readSequential(DataSet.DATEPARM) : List.of(JobSteps.tranreptDates(parm));
     }
 
     private void report(List<String> transactFile) {
