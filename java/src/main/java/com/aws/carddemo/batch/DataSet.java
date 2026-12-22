@@ -1,0 +1,77 @@
+package com.aws.carddemo.batch;
+
+/**
+ * The data sets used by the batch jobs, with the file name used in {@code --in}/{@code --out}
+ * directories. File names of the master files match {@code app/data/ASCII}.
+ * Every file is line sequential: one fixed-length record per line, LF terminated.
+ */
+public enum DataSet {
+    ACCTDATA("acctdata.txt", 300, 0, 11),
+    CARDDATA("carddata.txt", 150, 0, 16),
+    CARDXREF("cardxref.txt", 50, 0, 16, 25, 11),
+    CUSTDATA("custdata.txt", 500, 0, 9),
+    DISCGRP("discgrp.txt", 50, 0, 16),
+    TCATBAL("tcatbal.txt", 50, 0, 17),
+    TRANCATG("trancatg.txt", 60, 0, 6),
+    TRANTYPE("trantype.txt", 60, 0, 2),
+    /** AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS, the posted transaction master. */
+    TRANSACT("transact.txt", 350, 0, 16),
+    /** AWS.M2.CARDDEMO.DALYTRAN.PS, POSTTRAN input. */
+    DALYTRAN("dailytran.txt", 350),
+    /** AWS.M2.CARDDEMO.DALYREJS(+1), POSTTRAN rejects: 350-byte transaction + 80-byte validation trailer. */
+    DALYREJS("dalyrejs.txt", 430),
+    /** AWS.M2.CARDDEMO.SYSTRAN(+1), interest transactions written by INTCALC. */
+    SYSTRAN("systran.txt", 350);
+
+    private final String fileName;
+    private final int recordLength;
+    private final int keyOffset;
+    private final int keyLength;
+    private final int altOffset;
+    private final int altLength;
+
+    DataSet(String fileName, int recordLength) {
+        this(fileName, recordLength, -1, 0, -1, 0);
+    }
+
+    DataSet(String fileName, int recordLength, int keyOffset, int keyLength) {
+        this(fileName, recordLength, keyOffset, keyLength, -1, 0);
+    }
+
+    DataSet(String fileName, int recordLength, int keyOffset, int keyLength, int altOffset, int altLength) {
+        this.fileName = fileName;
+        this.recordLength = recordLength;
+        this.keyOffset = keyOffset;
+        this.keyLength = keyLength;
+        this.altOffset = altOffset;
+        this.altLength = altLength;
+    }
+
+    public String fileName() {
+        return fileName;
+    }
+
+    public int recordLength() {
+        return recordLength;
+    }
+
+    public boolean indexed() {
+        return keyOffset >= 0;
+    }
+
+    public int keyOffset() {
+        return keyOffset;
+    }
+
+    public int keyLength() {
+        return keyLength;
+    }
+
+    public int altOffset() {
+        return altOffset;
+    }
+
+    public int altLength() {
+        return altLength;
+    }
+}
