@@ -242,7 +242,7 @@ cd java
 docker compose up --build
 ```
 
-Then open http://localhost:8080. See the [Java version README](./java/README.md) for how to run the batch jobs, how the programs map to the Java code, and the known defects it keeps from the original.
+Then open http://localhost:8080. See the [Java version README](./java/README.md) for how to run the batch jobs, how the programs map to the Java code, and the known defects it keeps from the original. The [verification report](./java/docs/verification/verification-report.md) (in Japanese) shows how its results were compared with the COBOL programs.
 
 ## Application Details
 

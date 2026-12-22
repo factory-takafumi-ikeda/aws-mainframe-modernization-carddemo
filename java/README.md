@@ -147,6 +147,10 @@ CARDDEMO_DB_URL=jdbc:postgresql://localhost:5432/carddemo_test ./gradlew dbTest
 
 `dbTest` empties the database it gets. Do not point it at one you want to keep.
 
+### Comparison with the original
+
+The [verification report](docs/verification/verification-report.md) (in Japanese) describes how the original COBOL programs, run with GnuCOBOL and stand-ins for CICS and other IBM parts, were compared with this version, and what was not checked. [boundary-values.zip](docs/verification/boundary-values.zip) holds the boundary value cases as CSV files.
+
 ## Behavior that looks like a bug
 
 All of this comes from the original programs and is kept on purpose.
@@ -198,6 +202,7 @@ All of this comes from the original programs and is kept on purpose.
 - CBIMPORT writes the cards to CARDOUT. The JCL does not define it, so with that JCL the original may abend when it opens the file.
 - READACCT writes a debit of 0.00 for the accounts before the first one without a debit. The original gives the field no value there, so its content is not defined.
 - A terminal sends the fields the user changed. A browser sends all of them, so the web application passes on only those with a new value. Typing the same value again does not count as input.
+- After a wrong password the field keeps what was typed. A click into it puts the cursor in or behind the old value, and new text is added there instead of replacing it, so clear the field first.
 - Characters that code page 037 does not have become `?`.
 - An online update waits up to 10 seconds for a record in use, for example while a batch job runs, and then reports a file error.
 
