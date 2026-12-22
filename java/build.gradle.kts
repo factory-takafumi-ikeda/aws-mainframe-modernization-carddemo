@@ -24,11 +24,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
-    implementation("org.springframework.boot:spring-boot-starter-validation")
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation(platform(SpringBootPlugin.BOM_COORDINATES))
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -38,19 +37,23 @@ application {
     mainClass = "com.aws.carddemo.batch.BatchCli"
 }
 
-// `installDist` also produces bin/carddemo-online, the file-to-file runner of the online programs.
-val onlineStartScripts = tasks.register<CreateStartScripts>("onlineStartScripts") {
-    applicationName = "carddemo-online"
-    mainClass = "com.aws.carddemo.online.OnlineCli"
-    outputDir = layout.buildDirectory.dir("onlineScripts").get().asFile
-    classpath = tasks.startScripts.get().classpath
+// `installDist` also produces bin/carddemo-online, the file-to-file runner of the online programs,
+// and bin/carddemo-web, the web application.
+val moreStartScripts = mapOf(
+    "carddemo-online" to "com.aws.carddemo.online.OnlineCli",
+    "carddemo-web" to "com.aws.carddemo.CardDemoApplication",
+).map { (name, main) ->
+    tasks.register<CreateStartScripts>(name + "StartScripts") {
+        applicationName = name
+        mainClass = main
+        outputDir = layout.buildDirectory.dir("startScripts/$name").get().asFile
+        classpath = tasks.startScripts.get().classpath
+    }
 }
 
 distributions.main {
     contents {
-        from(onlineStartScripts) {
-            into("bin")
-        }
+        moreStartScripts.forEach { from(it) { into("bin") } }
     }
 }
 

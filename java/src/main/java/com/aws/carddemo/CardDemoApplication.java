@@ -3,7 +3,7 @@ package com.aws.carddemo;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/** CardDemo web application (the CICS online programs). */
+/** The CardDemo online application as a web application. */
 @SpringBootApplication
 public class CardDemoApplication {
 

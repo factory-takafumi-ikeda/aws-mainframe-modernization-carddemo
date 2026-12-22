@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +29,12 @@ public final class JdbcRecordStore implements RecordStore {
 
     /** Keeps online updates and other jobs out until the transaction ends; the files can still be read. */
     public void lockFiles() {
-        query("SELECT ''::bytea FROM (SELECT pg_advisory_xact_lock(" + Tables.FILES_LOCK + ")) AS l", null);
+        try (Statement s = connection.createStatement()) {
+            s.execute("SET LOCAL lock_timeout = 0");
+            s.execute("SELECT pg_advisory_xact_lock(" + Tables.FILES_LOCK + ")");
+        } catch (SQLException e) {
+            throw failure(e);
+        }
     }
 
     @Override

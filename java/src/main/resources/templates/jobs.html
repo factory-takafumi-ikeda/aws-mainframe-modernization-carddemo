@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('CardDemo - Batch jobs')}"></head>
+<body>
+<header th:replace="~{layout :: header(true)}"></header>
+<main>
+  <div class="panel page">
+    <h1>Batch jobs</h1>
+    <p th:if="${#lists.isEmpty(jobs)}">No job has run yet. Print a transaction report from the terminal, or run <code>carddemo-batch</code>.</p>
+    <table th:unless="${#lists.isEmpty(jobs)}">
+      <thead><tr><th>Number</th><th>Job</th><th>Parameter</th><th>Submitted</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr th:each="j : ${jobs}">
+          <td><a th:href="@{/jobs/{n}(n=${j.job_number})}" th:text="${j.job_number}"></a></td>
+          <td th:text="${j.job_name}"></td><td th:text="${j.parm}"></td><td th:text="${j.submitted}"></td><td th:text="${j.result}"></td>
+        </tr>
+      </tbody>
+    </table>
+    <h2>Latest output</h2>
+    <p th:if="${#lists.isEmpty(reports)}">None yet.</p>
+    <ul>
+      <li th:each="r : ${reports}"><a th:href="@{/reports/{r}(r=${r})}" th:text="${#messages.msgOrNull('report.' + r)} ?: ${r}"></a></li>
+    </ul>
+  </div>
+</main>
+</body>
+</html>
