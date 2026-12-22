@@ -38,7 +38,7 @@ When a transaction abends, the page shows the abend code and the way back to the
 
 ## Batch jobs
 
-`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend or a JCL error. The exit code is then 16, otherwise the highest return code.
+`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend or a JCL error. The exit code is then 16, otherwise the highest return code. With the sample data the daily run ends with 4. That is normal: POSTTRAN returns 4 when it rejects transactions, and some of the sample transactions are rejected.
 
 On the database, also while the web application is running:
 
@@ -64,6 +64,11 @@ build/install/carddemo-batch/bin/carddemo-batch TRANBKP POSTTRAN INTCALC TRANBKP
 - Between the two TRANBKP runs the transaction master holds only what POSTTRAN wrote, and COMBTRAN reads only the backup from the second one. The transactions from before the first TRANBKP, such as payments made on the screens, are then only in the older generation of the backup. With TRANREPT, which also makes a backup, a daily run makes three, so this generation is deleted during the next day's run. Copy it before that if you need it (see [Generations](#generations)). Every report requested on the screen CR00 makes a backup too.
 - `INTCALC` takes its date from `--parm INTCALC=2022071800` (that is also the default, as in the JCL).
 - `TRANREPT` has two date ranges. SORT selects 2022-01-01 to 2022-07-06, fixed in the JCL. CBTRN03C reads the DATEPARM data set (`dateparm.txt`), or uses the same dates when there is none. `--parm TRANREPT=2022-01-01,2022-12-31` sets both, as the screen CR00 does.
+- With the default dates the report is empty after a daily run on the sample data. The dates are compared with the processing date, and POSTTRAN sets that to the current date. Give the day of the run to get a report with content (`date -u`, because the containers use UTC unless you set `TZ`):
+
+  ```
+  docker compose run --rm app carddemo-batch TRANREPT --parm "TRANREPT=$(date -u +%F),$(date -u +%F)" --db
+  ```
 
 ### Generations
 
@@ -86,7 +91,13 @@ mkdir -p generations
 docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD/generations:/out" app carddemo-batch --generations --db --out /out
 ```
 
-The copies all have their number in the name, so copies from an earlier day stay. Use a directory of their own for them. With `--in DIR` instead of `--db`, the command works on a directory of files.
+The copies all have their number in the name, so copies from an earlier day stay. Use a directory of their own for them. With `--in DIR` instead of `--db`, the command works on a directory of files. The copies contain card numbers; `java/generations` is in `.gitignore`.
+
+Copied records can contain X'00', and `grep` then treats the file as binary. Search with `grep -a`, for example for payments made on the screens:
+
+```
+grep -a 'BILL PAYMENT - ONLINE' generations/transact.bkup.*
+```
 
 With files, use the same directory for `--in` and `--out` to build up generations from run to run. Otherwise `--in` is not changed, and `--out` gets the generations from `--in` and the new ones. On the database, a file in `--in` that belongs to a group becomes a new generation.
 
@@ -205,3 +216,4 @@ These points follow IBM documentation, or are assumptions where it is not clear:
 - When COACTUPC cannot rewrite the customer, the account stays changed: its SYNCPOINT ROLLBACK has no effect on files with `RECOVERY(NONE)`.
 - An amount that becomes zero because its high-order digits do not fit is shown without a minus sign.
 - SORT cuts the 41-byte lines of PRTCATBL to 40 bytes and fills the 328-byte records of CREASTMT with spaces to 350 bytes.
+- The JCL of CBEXPORT puts the key at offset 28 and the program at 27, so on z/OS the OPEN of the export file may fail. The Java version writes the file.
