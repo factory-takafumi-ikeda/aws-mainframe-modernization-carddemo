@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('CardDemo - Batch job')}"></head>
+<body>
+<header th:replace="~{layout :: header(true)}"></header>
+<main>
+  <div class="panel page">
+    <h1 th:text="|Job ${job.job_number} ${job.job_name} ${job.result ?: ''}|"></h1>
+    <pre th:text="${job.sysout}"></pre>
+    <p><a th:href="@{/jobs}">All jobs</a></p>
+  </div>
+</main>
+</body>
+</html>

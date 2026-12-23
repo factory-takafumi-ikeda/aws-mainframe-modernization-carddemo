@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('CardDemo - Error')}"></head>
+<body>
+<header th:replace="~{layout :: header(false)}"></header>
+<main>
+  <div class="panel page">
+    <h1 th:text="|${status} ${error}|"></h1>
+    <p th:if="${status == 403}">Sign on to see this page.</p>
+    <p th:if="${status >= 500}">The request could not be completed. Check that the database is running, then try again.</p>
+    <p><a th:href="@{/}">Back to the terminal</a></p>
+  </div>
+</main>
+</body>
+</html>

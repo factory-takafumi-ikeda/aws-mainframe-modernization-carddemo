@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${view.program() == '' ? 'CardDemo' : 'CardDemo - ' + view.program()})}"></head>
+<body>
+<header th:replace="~{layout :: header(${signedOn})}"></header>
+<main>
+  <h1 class="visually-hidden" th:if="${view.message() == null}" th:text="|CardDemo ${view.program()}|"></h1>
+  <form method="post" th:action="@{/}" id="screen-form" autocomplete="off">
+    <input type="hidden" name="screen" th:value="${screenId}">
+    <div class="panel">
+      <div class="notice" th:if="${view.message() != null}" th:classappend="${abend != null} ? 'abend'" role="alert">
+        <h1 th:if="${abend != null}">The transaction ended abnormally</h1>
+        <p th:text="${view.message()}"></p>
+        <p th:if="${abend != null}">What it had already written stays written. You can sign on again.</p>
+      </div>
+      <div class="screen" th:if="${view.message() == null}">
+        <th:block th:each="i : ${view.items()}">
+          <span th:unless="${i.input()}" th:class="${i.style()}" th:data-field="${i.name()}"
+                th:attr="role=${i.name() == 'ERRMSG' ? 'alert' : null}"
+                th:style="|top:calc(${i.row()} * var(--row));left:${i.column()}ch|" th:text="${i.value()}"></span>
+          <input th:if="${i.input()}" th:class="${i.style()}" th:type="${i.password() ? 'password' : 'text'}" th:name="${i.name()}"
+                 th:value="${i.value()}" th:maxlength="${i.maxLength()}" th:aria-label="${i.label()}" th:autofocus="${i.focus()}"
+                 th:attr="inputmode=${i.numeric() ? 'decimal' : null},data-select=${i.selectOnFocus() ? 'true' : null}" autocomplete="off" spellcheck="false"
+                 th:style="|top:calc(${i.row()} * var(--row));left:${i.column()}ch;width:${i.length()}ch|">
+        </th:block>
+      </div>
+      <div class="keys">
+        <button th:each="k, s : ${view.keys()}" type="submit" name="aid" th:value="${k.aid()}" th:class="${s.first} ? 'primary'">
+          <kbd th:text="${k.key()}"></kbd> <span th:text="${k.label()}"></span>
+        </button>
+      </div>
+    </div>
+    <details class="all-keys" th:if="${view.message() == null}">
+      <summary>All keys</summary>
+      <button type="submit" name="aid" value="CLEAR"><kbd>Clear</kbd></button>
+      <button th:each="n : ${#numbers.sequence(1, 24)}" type="submit" name="aid" th:value="|PF${n}|"><kbd th:text="|F${n}|"></kbd></button>
+    </details>
+  </form>
+</main>
+</body>
+</html>

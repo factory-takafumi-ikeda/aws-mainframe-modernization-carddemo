@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title}">CardDemo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" th:href="@{/carddemo.css}">
+  <script defer th:src="@{/carddemo.js}"></script>
+</head>
+<body>
+<header th:fragment="header(signedOn)">
+  <a class="brand" th:href="@{/}">CardDemo</a>
+  <nav th:if="${signedOn}"><a th:href="@{/}">Terminal</a> <a th:href="@{/jobs}">Batch jobs</a></nav>
+</header>
+</body>
+</html>

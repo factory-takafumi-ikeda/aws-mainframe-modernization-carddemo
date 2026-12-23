@@ -1,0 +1,7 @@
+*
+!app/bms
+!app/data
+!app/jcl/DUSRSECJ.jcl
+!java
+java/.gradle
+java/build
