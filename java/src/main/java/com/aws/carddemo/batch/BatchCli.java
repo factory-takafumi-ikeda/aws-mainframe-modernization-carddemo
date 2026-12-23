@@ -41,6 +41,9 @@ import javax.sql.DataSource;
  * database before the first job, and {@code --out} gets a copy of what the jobs write.
  * A file of a generation data group becomes a new generation.
  *
+ * <p>When {@code --in} cannot be read, or has nothing to load into the database, no job runs and the exit
+ * code is 12. For a wrong command line it is 8.
+ *
  * <p>{@code --generations} lists the generations of every generation data group and, with {@code --out},
  * copies them.
  */
@@ -80,6 +83,9 @@ public final class BatchCli {
             }
         }
         try {
+            if (cli.in != null) {
+                cli.checkInput(err);
+            }
             if (cli.outDir != null) {
                 Files.createDirectories(cli.outDir);
             }
@@ -134,6 +140,18 @@ public final class BatchCli {
             return jobs.isEmpty() && database == (in == null);
         }
         return !jobs.isEmpty() && (database || in != null && outDir != null);
+    }
+
+    private void checkInput(PrintStream err) throws IOException {
+        InputDirectory input = InputDirectory.open(in);
+        if (generations) {
+            return;
+        }
+        List<String> ignored = input.check(database);
+        if (!ignored.isEmpty()) {
+            err.println("Warning: --in " + in + ": ignored, not the name of a data set"
+                    + (database ? " to load" : "") + ": " + InputDirectory.shown(ignored));
+        }
     }
 
     private int runOnFiles(PrintStream out, PrintStream err) throws IOException {

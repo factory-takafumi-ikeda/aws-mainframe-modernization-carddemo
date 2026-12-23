@@ -71,6 +71,8 @@ build/install/carddemo-batch/bin/carddemo-batch INTCALC TRANBKP COMBTRAN --parm 
 
 `carddemo-batch --help` lists the options. `--db --in DIR` replaces the data sets in the database with the files in `DIR` first.
 
+No job runs when the command line is wrong (exit code 8), or when `DIR` does not exist, it or a data set in it cannot be read, or `--db` finds no data set in it to load (exit code 12). Files in `DIR` whose names are not known are ignored, with a warning that names them. Check it when a file name may be misspelled: with `--db`, the jobs then use the data that is already in the database.
+
 ### Daily run
 
 `TRANBKP` moves the transactions of the day before to a backup, and `POSTTRAN` posts the new daily transactions.
@@ -80,6 +82,8 @@ build/install/carddemo-batch/bin/carddemo-batch INTCALC TRANBKP COMBTRAN --parm 
   ```
   docker compose run --rm -v "/path/to/today:/in" app carddemo-batch TRANBKP POSTTRAN --db --in /in
   ```
+
+  The container runs as its own user, `carddemo`. That user must be able to open the directory and read the file, for example after `chmod 755 /path/to/today` and `chmod 644 /path/to/today/dailytran.txt`. The file contains card numbers, and other users of the computer can then read it too. To avoid that, keep the permissions and add `--user "$(id -u):$(id -g)"` after `--rm`.
 
 - TRANBKP is needed. POSTTRAN opens the transaction master for OUTPUT, which fails when it holds records, and the sample data has one. POSTTRAN then abends with file status 37 and changes nothing.
 - After the run the transaction master holds only the transactions of this run, and later the payments made on the screens. Earlier transactions are only in the backups, of which five are kept. With one backup a day, the transactions of a day are deleted with the sixth daily run after it. TRANREPT and every report requested on the screen CR00 make a backup too, and the transactions are then deleted earlier: with TRANREPT every day, on the third day. The balances are not affected. Copy the backups in time if you need the transactions (see [Generations](#generations)).
