@@ -38,37 +38,82 @@ When a transaction abends, the page shows the abend code and the way back to the
 
 ## Batch jobs
 
-`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend or a JCL error. The exit code is then 16, otherwise the highest return code. With the sample data the daily run ends with 4. That is normal: POSTTRAN returns 4 when it rejects transactions, and some of the sample transactions are rejected.
+`carddemo-batch` runs jobs by their JCL names, in the order given, and stops after an abend or a JCL error. The exit code is then 16, otherwise the highest return code.
+
+There are two runs: one for every day, and one for the month-end interest.
+
+| Run | Jobs, in this order | Exit code with the sample data |
+|---|---|---|
+| [Daily](#daily-run) | `TRANBKP POSTTRAN` | 4 |
+| [Month-end](#month-end-run), after the last daily run of the month | `INTCALC TRANBKP COMBTRAN` | 0 |
+| [Statements and reports](#statements-and-reports), when needed | `CREASTMT TRANREPT PRTCATBL` | 0 |
+
+The 4 is normal: POSTTRAN returns 4 when it rejects transactions, and some of the sample transactions are rejected. A day without rejects ends with 0.
 
 On the database, also while the web application is running:
 
 ```
-docker compose run --rm app carddemo-batch TRANBKP POSTTRAN INTCALC TRANBKP COMBTRAN CREASTMT TRANREPT --db
+# every day
+docker compose run --rm app carddemo-batch TRANBKP POSTTRAN --db
+# once a month, after the daily run
+docker compose run --rm app carddemo-batch INTCALC TRANBKP COMBTRAN --parm "INTCALC=$(date -u +%Y%m%d)00" --db
 ```
 
-From files to files, without a database:
+With files, without a database. The runs build on each other, so they read and write the same directory:
 
 ```
-build/install/carddemo-batch/bin/carddemo-batch TRANBKP POSTTRAN INTCALC TRANBKP COMBTRAN --in ../app/data/ASCII --out /tmp/out
+cp -r ../app/data/ASCII /tmp/carddemo-files && touch /tmp/carddemo-files/transact.txt
+# every day
+build/install/carddemo-batch/bin/carddemo-batch TRANBKP POSTTRAN --in /tmp/carddemo-files --out /tmp/carddemo-files
+# once a month, after the daily run
+build/install/carddemo-batch/bin/carddemo-batch INTCALC TRANBKP COMBTRAN --parm "INTCALC=$(date -u +%Y%m%d)00" --in /tmp/carddemo-files --out /tmp/carddemo-files
 ```
-
-(`--in` must also have the transaction master, `transact.txt`; an empty file is fine.)
 
 `carddemo-batch --help` lists the options. `--db --in DIR` replaces the data sets in the database with the files in `DIR` first.
 
 ### Daily run
 
-`TRANBKP`, `POSTTRAN`, `INTCALC`, `TRANBKP`, `COMBTRAN`, then the reports `CREASTMT`, `TRANREPT` and `PRTCATBL`.
+`TRANBKP` moves the transactions of the day before to a backup, and `POSTTRAN` posts the new daily transactions.
 
-- The first TRANBKP is needed. POSTTRAN opens the transaction master for OUTPUT, which fails when it holds records, and the sample data has one. POSTTRAN then abends with file status 37 and changes nothing.
-- Between the two TRANBKP runs the transaction master holds only what POSTTRAN wrote, and COMBTRAN reads only the backup from the second one. The transactions from before the first TRANBKP, such as payments made on the screens, are then only in the older generation of the backup. With TRANREPT, which also makes a backup, a daily run makes three, so this generation is deleted during the next day's run. Copy it before that if you need it (see [Generations](#generations)). Every report requested on the screen CR00 makes a backup too.
-- `INTCALC` takes its date from `--parm INTCALC=2022071800` (that is also the default, as in the JCL).
+- Give it a new daily file every day. The jobs do not remove the old one, and POSTTRAN does not notice that it has posted a file before: the same transactions then change the balances again. For the database, put `dailytran.txt` alone in a directory and pass that directory:
+
+  ```
+  docker compose run --rm -v "/path/to/today:/in" app carddemo-batch TRANBKP POSTTRAN --db --in /in
+  ```
+
+- TRANBKP is needed. POSTTRAN opens the transaction master for OUTPUT, which fails when it holds records, and the sample data has one. POSTTRAN then abends with file status 37 and changes nothing.
+- After the run the transaction master holds only the transactions of this run, and later the payments made on the screens. Earlier transactions are only in the backups, of which five are kept. With one backup a day, the transactions of a day are deleted with the sixth daily run after it. TRANREPT and every report requested on the screen CR00 make a backup too, and the transactions are then deleted earlier: with TRANREPT every day, on the third day. The balances are not affected. Copy the backups in time if you need the transactions (see [Generations](#generations)).
+- Do not add COMBTRAN to the daily run. It would load the interest transactions of the last month end again.
+
+### Month-end run
+
+`INTCALC` adds the interest of one month to the balances, `TRANBKP` backs up the transaction master, and `COMBTRAN` loads this backup and the interest transactions into it.
+
+- Run it once a month, after the daily run of that day. INTCALC does not know when it ran last: every run adds a full month of interest.
+- The date in `--parm INTCALC=2022073100` (ten characters) becomes the first part of the IDs of the interest transactions. It does not change the interest. Use the date of the run, so that the IDs differ from month to month. The default is `2022071800`, as in the JCL.
+- Afterwards the transaction master holds the transactions since the last daily TRANBKP and the interest. The other days of the month do not come back. The next daily run moves all of this to a backup.
+- Keep TRANREPT and reports from the screen CR00 out of the time between TRANBKP and COMBTRAN. They make a newer backup, of an empty transaction master, and COMBTRAN then loads the interest only. The transactions of the day stay in the older backup. Reports before or after the month-end run do no harm.
+
+### Statements and reports
+
+`CREASTMT`, `TRANREPT` and `PRTCATBL` can run after the daily run or after the month-end run. After the month-end run they include the interest.
+
+- Statements and the report show only what is in the transaction master at that moment: the transactions since the last daily TRANBKP, and after the month-end run the interest. They do not show the whole month. The original works the same way.
 - `TRANREPT` has two date ranges. SORT selects 2022-01-01 to 2022-07-06, fixed in the JCL. CBTRN03C reads the DATEPARM data set (`dateparm.txt`), or uses the same dates when there is none. `--parm TRANREPT=2022-01-01,2022-12-31` sets both, as the screen CR00 does.
-- With the default dates the report is empty after a daily run on the sample data. The dates are compared with the processing date, and POSTTRAN sets that to the current date. Give the day of the run to get a report with content (`date -u`, because the containers use UTC unless you set `TZ`):
+- With the default dates the report is empty. The dates are compared with the processing date, and POSTTRAN and INTCALC set that to the current date. Give dates that include the day of the runs (`date -u`, because the containers use UTC unless you set `TZ`):
 
   ```
-  docker compose run --rm app carddemo-batch TRANREPT --parm "TRANREPT=$(date -u +%F),$(date -u +%F)" --db
+  docker compose run --rm app carddemo-batch CREASTMT TRANREPT PRTCATBL --parm "TRANREPT=$(date -u +%F),$(date -u +%F)" --db
   ```
+
+### Schedule of the original
+
+The files of the original do not agree on one schedule, so the order above combines them:
+
+- The Control-M schedule (`app/scheduler/CardDemo.controlm`) runs TRANBKP every day, and INTCALC and COMBTRAN every month. It does not have POSTTRAN, and does not say how the daily and the monthly run follow each other. The CA-7 schedule (`CardDemo.ca7`) has POSTTRAN, but not the other three.
+- `scripts/run_interest_calc.sh` runs INTCALC, TRANBKP and COMBTRAN, as the month-end run does here.
+
+Without TRANBKP in the month-end run, as in the Control-M schedule, COMBTRAN reads the backup from before the last POSTTRAN. The transactions of the day before are then in the transaction master again, and later twice in the backups. If a report made a backup after the last POSTTRAN, COMBTRAN finds every transaction twice and ends with return code 12, without loading the interest transactions.
 
 ### Generations
 
@@ -108,7 +153,7 @@ The limit is `LIMIT(5) SCRATCH` in `DEFGDGB.jcl` and `DALYREJS.jcl`. `REPTFILE.j
 | Job | Program | What it does |
 |---|---|---|
 | `POSTTRAN` | CBTRN02C | Posts the daily transactions |
-| `INTCALC` | CBACT04C | Calculates interest |
+| `INTCALC` | CBACT04C | Calculates the interest of one month |
 | `TRANBKP`, `COMBTRAN` | IDCAMS, SORT | Backs up and empties the transaction master; loads backup and interest transactions |
 | `CREASTMT` | CBSTM03A, CBSTM03B | Statements, as text and HTML |
 | `TRANREPT` | CBTRN03C | Transaction report |
